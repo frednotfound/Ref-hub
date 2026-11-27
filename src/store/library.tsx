@@ -1,0 +1,472 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import * as db from '../lib/db';
+import { mergeLibraries, toLibraryFile, type MergedLibrary } from '../lib/merge';
+import { extractPdf } from '../lib/pdf';
+import { settings } from '../lib/settings';
+import { detectLang, normalizeDoi, normalizeTitle, nowIso, uid } from '../lib/util';
+import type { LibraryFile, PdfRecord, Project, RefDraft, Reference, Tombstone } from '../types';
+import { useToast } from './toast';
+
+export interface LibraryApi {
+  ready: boolean;
+  projects: Project[];
+  /** 全部文獻（含垃圾桶） */
+  references: Reference[];
+  /** 未刪除的文獻 */
+  active: Reference[];
+  /** 本機實際存有 PDF 的文獻 id */
+  pdfIds: Set<string>;
+  /** PDF 被替換時遞增，用來觸發閱讀器重新載入 */
+  pdfVersions: Record<string, number>;
+  pdfTexts: Map<string, string>;
+  textsVersion: number;
+  ensureTexts: () => void;
+
+  createProject: (name: string, description?: string) => Project;
+  updateProject: (id: string, patch: Partial<Omit<Project, 'id' | 'createdAt'>>) => void;
+  deleteProject: (id: string) => void;
+
+  addReference: (draft: RefDraft, projectId: string | null) => Reference;
+  updateReference: (id: string, patch: Partial<Omit<Reference, 'id' | 'createdAt'>>) => void;
+  updateReferences: (ids: string[], fn: (r: Reference) => Partial<Reference> | null) => void;
+  copyToProject: (ids: string[], projectId: string) => void;
+  moveToProject: (ids: string[], fromId: string | null, toId: string) => void;
+  removeFromProject: (ids: string[], projectId: string) => void;
+  trash: (ids: string[]) => void;
+  restore: (ids: string[]) => void;
+  purge: (ids: string[]) => Promise<void>;
+
+  attachPdf: (refId: string, blob: Blob, name?: string, text?: string) => Promise<void>;
+  removePdf: (refId: string) => Promise<void>;
+  getPdf: (refId: string) => Promise<PdfRecord | undefined>;
+
+  findDuplicate: (draft: RefDraft) => Reference | null;
+  exportFile: () => LibraryFile;
+  importLibrary: (file: LibraryFile, mode: 'merge' | 'overwrite') => Promise<void>;
+  /** 雲端同步合併結果寫回本機（不觸發再次同步） */
+  applyMerged: (m: MergedLibrary) => Promise<void>;
+  subscribe: (fn: () => void) => () => void;
+}
+
+const LibraryContext = createContext<LibraryApi | null>(null);
+
+export function useLibrary(): LibraryApi {
+  const ctx = useContext(LibraryContext);
+  if (!ctx) throw new Error('useLibrary 必須在 LibraryProvider 內使用');
+  return ctx;
+}
+
+function blankReference(draft: RefDraft, projectId: string | null): Reference {
+  const now = nowIso();
+  const title = draft.title?.trim() || '（未命名文獻）';
+  return {
+    id: uid(),
+    projectIds: projectId ? [projectId] : [],
+    type: draft.type ?? 'journal',
+    language: draft.language ?? detectLang(title),
+    title,
+    authors: draft.authors ?? [],
+    year: draft.year ?? '',
+    journal: draft.journal,
+    volume: draft.volume,
+    issue: draft.issue,
+    pages: draft.pages,
+    doi: draft.doi ? normalizeDoi(draft.doi) : undefined,
+    url: draft.url,
+    accessDate: draft.accessDate,
+    siteName: draft.siteName,
+    publisher: draft.publisher,
+    publishedDate: draft.publishedDate,
+    thesisType: draft.thesisType,
+    status: 'unread',
+    tags: draft.tags ?? [],
+    quotes: [],
+    matrix: {},
+    notes: '',
+    snapshotText: draft.snapshotText,
+    hasPdf: false,
+    deletedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function LibraryProvider({ children }: { children: ReactNode }) {
+  const toast = useToast();
+  const [ready, setReady] = useState(false);
+  const [projects, setProjectsState] = useState<Project[]>([]);
+  const [references, setRefsState] = useState<Reference[]>([]);
+  const [pdfIds, setPdfIds] = useState<Set<string>>(new Set());
+  const [pdfVersions, setPdfVersions] = useState<Record<string, number>>({});
+  const [textsVersion, setTextsVersion] = useState(0);
+
+  const projectsRef = useRef<Project[]>([]);
+  const refsRef = useRef<Reference[]>([]);
+  const textsRef = useRef<Map<string, string>>(new Map());
+  const textsLoaded = useRef<'no' | 'loading' | 'yes'>('no');
+  const listeners = useRef(new Set<() => void>());
+
+  const emit = useCallback(() => listeners.current.forEach((fn) => fn()), []);
+
+  const commitProjects = useCallback(
+    (next: Project[], silent = false) => {
+      projectsRef.current = next;
+      setProjectsState(next);
+      if (!silent) emit();
+    },
+    [emit],
+  );
+  const commitRefs = useCallback(
+    (next: Reference[], silent = false) => {
+      refsRef.current = next;
+      setRefsState(next);
+      if (!silent) emit();
+    },
+    [emit],
+  );
+
+  const persist = useCallback(
+    (p: Promise<unknown>) => {
+      p.catch((err: unknown) => {
+        console.error(err);
+        toast(`寫入本機資料庫失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
+      });
+    },
+    [toast],
+  );
+
+  /* ---------- Local-First：啟動時立即從 IndexedDB 讀取 ---------- */
+  useEffect(() => {
+    let alive = true;
+    db.loadAll()
+      .then((data) => {
+        if (!alive) return;
+        commitProjects(data.projects, true);
+        commitRefs(data.references, true);
+        setPdfIds(new Set(data.pdfIds));
+        setReady(true);
+      })
+      .catch((err: unknown) => {
+        console.error(err);
+        toast('無法開啟本機資料庫（可能是瀏覽器的無痕模式）', { kind: 'error', duration: 0 });
+        setReady(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [commitProjects, commitRefs, toast]);
+
+  const ensureTexts = useCallback(() => {
+    if (textsLoaded.current !== 'no') return;
+    textsLoaded.current = 'loading';
+    db.loadPdfTexts()
+      .then((map) => {
+        map.forEach((v, k) => {
+          if (!textsRef.current.has(k)) textsRef.current.set(k, v);
+        });
+        textsLoaded.current = 'yes';
+        setTextsVersion((v) => v + 1);
+      })
+      .catch(() => {
+        textsLoaded.current = 'no';
+      });
+  }, []);
+
+  /* ---------- 專案 ---------- */
+  const createProject = useCallback(
+    (name: string, description?: string) => {
+      const now = nowIso();
+      const p: Project = { id: uid(), name: name.trim() || '未命名專案', description: description?.trim() || undefined, createdAt: now, updatedAt: now };
+      commitProjects([...projectsRef.current, p]);
+      persist(db.putProjects([p]));
+      return p;
+    },
+    [commitProjects, persist],
+  );
+
+  const updateProject = useCallback(
+    (id: string, patch: Partial<Omit<Project, 'id' | 'createdAt'>>) => {
+      const changed: Project[] = [];
+      const next = projectsRef.current.map((p) => {
+        if (p.id !== id) return p;
+        const n = { ...p, ...patch, updatedAt: nowIso() };
+        changed.push(n);
+        return n;
+      });
+      if (!changed.length) return;
+      commitProjects(next);
+      persist(db.putProjects(changed));
+    },
+    [commitProjects, persist],
+  );
+
+  /* ---------- 文獻：批次更新的共用邏輯 ---------- */
+  const mutateRefs = useCallback(
+    (ids: Iterable<string>, fn: (r: Reference) => Reference | null) => {
+      const set = new Set(ids);
+      const changed: Reference[] = [];
+      const next = refsRef.current.map((r) => {
+        if (!set.has(r.id)) return r;
+        const n = fn(r);
+        if (!n || n === r) return r;
+        changed.push(n);
+        return n;
+      });
+      if (!changed.length) return;
+      commitRefs(next);
+      persist(db.putReferences(changed));
+    },
+    [commitRefs, persist],
+  );
+
+  const deleteProject = useCallback(
+    (id: string) => {
+      commitProjects(projectsRef.current.filter((p) => p.id !== id));
+      persist(db.deleteProjects([id]));
+      settings.addPurged([{ id, kind: 'project', at: nowIso() }]);
+      const affected = refsRef.current.filter((r) => r.projectIds.includes(id)).map((r) => r.id);
+      const now = nowIso();
+      mutateRefs(affected, (r) => ({ ...r, projectIds: r.projectIds.filter((x) => x !== id), updatedAt: now }));
+    },
+    [commitProjects, mutateRefs, persist],
+  );
+
+  const addReference = useCallback(
+    (draft: RefDraft, projectId: string | null) => {
+      const ref = blankReference(draft, projectId);
+      commitRefs([ref, ...refsRef.current]);
+      persist(db.putReferences([ref]));
+      return ref;
+    },
+    [commitRefs, persist],
+  );
+
+  const updateReference = useCallback(
+    (id: string, patch: Partial<Omit<Reference, 'id' | 'createdAt'>>) => {
+      const now = nowIso();
+      mutateRefs([id], (r) => ({ ...r, ...patch, updatedAt: now }));
+    },
+    [mutateRefs],
+  );
+
+  const updateReferences = useCallback(
+    (ids: string[], fn: (r: Reference) => Partial<Reference> | null) => {
+      const now = nowIso();
+      mutateRefs(ids, (r) => {
+        const patch = fn(r);
+        return patch ? { ...r, ...patch, updatedAt: now } : null;
+      });
+    },
+    [mutateRefs],
+  );
+
+  const copyToProject = useCallback(
+    (ids: string[], projectId: string) =>
+      updateReferences(ids, (r) => (r.projectIds.includes(projectId) ? null : { projectIds: [...r.projectIds, projectId] })),
+    [updateReferences],
+  );
+
+  const moveToProject = useCallback(
+    (ids: string[], fromId: string | null, toId: string) =>
+      updateReferences(ids, (r) => {
+        const rest = r.projectIds.filter((x) => x !== fromId && x !== toId);
+        return { projectIds: [...rest, toId] };
+      }),
+    [updateReferences],
+  );
+
+  const removeFromProject = useCallback(
+    (ids: string[], projectId: string) =>
+      updateReferences(ids, (r) => (r.projectIds.includes(projectId) ? { projectIds: r.projectIds.filter((x) => x !== projectId) } : null)),
+    [updateReferences],
+  );
+
+  const trash = useCallback((ids: string[]) => updateReferences(ids, () => ({ deletedAt: nowIso() })), [updateReferences]);
+  const restore = useCallback((ids: string[]) => updateReferences(ids, () => ({ deletedAt: null })), [updateReferences]);
+
+  const purge = useCallback(
+    async (ids: string[]) => {
+      const set = new Set(ids);
+      commitRefs(refsRef.current.filter((r) => !set.has(r.id)));
+      setPdfIds((prev) => new Set([...prev].filter((id) => !set.has(id))));
+      ids.forEach((id) => textsRef.current.delete(id));
+      const at = nowIso();
+      settings.addPurged(ids.map<Tombstone>((id) => ({ id, kind: 'reference', at })));
+      try {
+        await db.deleteReferences(ids);
+      } catch (err) {
+        toast(`永久刪除失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
+      }
+    },
+    [commitRefs, toast],
+  );
+
+  /* ---------- PDF ---------- */
+  const attachPdf = useCallback(
+    async (refId: string, blob: Blob, name?: string, text?: string) => {
+      const rec: PdfRecord = { id: refId, blob, size: blob.size, name, text, updatedAt: nowIso() };
+      await db.putPdf(rec);
+      setPdfIds((prev) => new Set(prev).add(refId));
+      setPdfVersions((v) => ({ ...v, [refId]: (v[refId] ?? 0) + 1 }));
+      updateReference(refId, { hasPdf: true });
+      void navigator.storage?.persist?.().catch(() => undefined);
+      if (text !== undefined) {
+        textsRef.current.set(refId, text);
+        setTextsVersion((v) => v + 1);
+        return;
+      }
+      // 背景萃取全文供搜尋
+      try {
+        const ex = await extractPdf(blob);
+        await db.putPdf({ ...rec, text: ex.text });
+        textsRef.current.set(refId, ex.text);
+        setTextsVersion((v) => v + 1);
+      } catch {
+        /* 加密或損毀的 PDF：仍可閱讀，只是無法全文搜尋 */
+      }
+    },
+    [updateReference],
+  );
+
+  const removePdf = useCallback(
+    async (refId: string) => {
+      await db.deletePdf(refId);
+      setPdfIds((prev) => {
+        const n = new Set(prev);
+        n.delete(refId);
+        return n;
+      });
+      textsRef.current.delete(refId);
+      setTextsVersion((v) => v + 1);
+      updateReference(refId, { hasPdf: false });
+    },
+    [updateReference],
+  );
+
+  const getPdf = useCallback((refId: string) => db.getPdf(refId), []);
+
+  /* ---------- 去重 ---------- */
+  const findDuplicate = useCallback((draft: RefDraft): Reference | null => {
+    const doi = normalizeDoi(draft.doi);
+    const nt = draft.title ? normalizeTitle(draft.title) : '';
+    for (const r of refsRef.current) {
+      if (doi && r.doi && normalizeDoi(r.doi) === doi) return r;
+    }
+    if (nt.length >= 6) {
+      for (const r of refsRef.current) {
+        if (normalizeTitle(r.title) === nt) return r;
+      }
+    }
+    return null;
+  }, []);
+
+  /* ---------- 匯入／匯出／同步 ---------- */
+  const exportFile = useCallback(
+    () => toLibraryFile(projectsRef.current, refsRef.current, settings.getPurged()),
+    [],
+  );
+
+  const applyMergedInternal = useCallback(
+    async (m: MergedLibrary, silent: boolean) => {
+      const oldP = new Map(projectsRef.current.map((p) => [p.id, p]));
+      const oldR = new Map(refsRef.current.map((r) => [r.id, r]));
+      const newPIds = new Set(m.projects.map((p) => p.id));
+      const newRIds = new Set(m.references.map((r) => r.id));
+      const putP = m.projects.filter((p) => oldP.get(p.id)?.updatedAt !== p.updatedAt);
+      const putR = m.references.filter((r) => oldR.get(r.id)?.updatedAt !== r.updatedAt);
+      const delP = [...oldP.keys()].filter((id) => !newPIds.has(id));
+      const delR = [...oldR.keys()].filter((id) => !newRIds.has(id));
+      settings.setPurged(m.purged);
+      commitProjects(m.projects, silent);
+      commitRefs(m.references, silent);
+      if (delR.length) {
+        setPdfIds((prev) => new Set([...prev].filter((id) => newRIds.has(id))));
+        delR.forEach((id) => textsRef.current.delete(id));
+      }
+      await Promise.all([db.putProjects(putP), db.putReferences(putR), db.deleteProjects(delP), db.deleteReferences(delR)]);
+    },
+    [commitProjects, commitRefs],
+  );
+
+  const applyMerged = useCallback((m: MergedLibrary) => applyMergedInternal(m, true), [applyMergedInternal]);
+
+  const importLibrary = useCallback(
+    async (file: LibraryFile, mode: 'merge' | 'overwrite') => {
+      if (mode === 'merge') {
+        const merged = mergeLibraries(
+          { projects: projectsRef.current, references: refsRef.current, purged: settings.getPurged() },
+          { projects: file.projects, references: file.references, purged: [] },
+        );
+        await applyMergedInternal(merged, false);
+        return;
+      }
+      const keepR = new Set(file.references.map((r) => r.id));
+      const keepP = new Set(file.projects.map((p) => p.id));
+      const at = nowIso();
+      // 覆蓋後被移除的資料寫入墓碑，避免雲端同步又把它們帶回來；匯入的資料一律視為最新版本
+      const tombs: Tombstone[] = [
+        ...projectsRef.current.filter((p) => !keepP.has(p.id)).map<Tombstone>((p) => ({ id: p.id, kind: 'project', at })),
+        ...refsRef.current.filter((r) => !keepR.has(r.id)).map<Tombstone>((r) => ({ id: r.id, kind: 'reference', at })),
+      ];
+      const purged = [...settings.getPurged().filter((t) => !keepR.has(t.id) && !keepP.has(t.id)), ...tombs];
+      const projectsNext = file.projects.map((p) => ({ ...p, updatedAt: at }));
+      const refsNext = file.references.map((r) => ({ ...r, updatedAt: at }));
+      settings.setPurged(purged);
+      await db.replaceLibrary(projectsNext, refsNext);
+      commitProjects(projectsNext);
+      commitRefs(refsNext);
+      setPdfIds((prev) => new Set([...prev].filter((id) => keepR.has(id))));
+    },
+    [applyMergedInternal, commitProjects, commitRefs],
+  );
+
+  const subscribe = useCallback((fn: () => void) => {
+    listeners.current.add(fn);
+    return () => {
+      listeners.current.delete(fn);
+    };
+  }, []);
+
+  const active = useMemo(() => references.filter((r) => !r.deletedAt), [references]);
+
+  const api = useMemo<LibraryApi>(
+    () => ({
+      ready,
+      projects,
+      references,
+      active,
+      pdfIds,
+      pdfVersions,
+      pdfTexts: textsRef.current,
+      textsVersion,
+      ensureTexts,
+      createProject,
+      updateProject,
+      deleteProject,
+      addReference,
+      updateReference,
+      updateReferences,
+      copyToProject,
+      moveToProject,
+      removeFromProject,
+      trash,
+      restore,
+      purge,
+      attachPdf,
+      removePdf,
+      getPdf,
+      findDuplicate,
+      exportFile,
+      importLibrary,
+      applyMerged,
+      subscribe,
+    }),
+    [
+      ready, projects, references, active, pdfIds, pdfVersions, textsVersion, ensureTexts, createProject, updateProject,
+      deleteProject, addReference, updateReference, updateReferences, copyToProject, moveToProject, removeFromProject,
+      trash, restore, purge, attachPdf, removePdf, getPdf, findDuplicate, exportFile, importLibrary, applyMerged, subscribe,
+    ],
+  );
+
+  return <LibraryContext.Provider value={api}>{children}</LibraryContext.Provider>;
+}

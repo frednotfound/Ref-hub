@@ -1,0 +1,124 @@
+import { forwardRef, useState } from 'react';
+import { BookOpen, Cloud, CloudOff, HardDrive, HelpCircle, Puzzle, RefreshCw, Search, Settings, X } from 'lucide-react';
+import { cx } from '../lib/util';
+import { useSync } from '../store/sync';
+
+interface Props {
+  query: string;
+  onQuery: (q: string) => void;
+  onFocusSearch: () => void;
+  scopeLabel: string;
+  onHome: () => void;
+  onSettings: () => void;
+  onStorage: () => void;
+  onExtension: () => void;
+  extensionReady: boolean;
+}
+
+function SyncBadge({ onClick }: { onClick: () => void }) {
+  const sync = useSync();
+  if (!sync.enabled) {
+    return (
+      <button className="btn-icon" title="尚未啟用雲端同步" onClick={onClick}>
+        <CloudOff size={17} />
+      </button>
+    );
+  }
+  const title = { off: '', idle: '已同步', syncing: '同步中…', error: `同步失敗：${sync.error ?? ''}`, 'needs-auth': '需要重新登入 Google' }[sync.status];
+  return (
+    <button className="btn-icon" title={title} onClick={() => (sync.status === 'needs-auth' ? void sync.syncNow() : onClick())}>
+      {sync.status === 'syncing' ? (
+        <RefreshCw size={17} className="animate-spin text-brand-600" />
+      ) : (
+        <Cloud size={17} className={cx(sync.status === 'idle' && 'text-brand-600', sync.status === 'error' && 'text-red-600', sync.status === 'needs-auth' && 'text-amber-600')} />
+      )}
+    </button>
+  );
+}
+
+const HELP: Array<[string, string]> = [
+  ['臨床試驗 腎功能', '空白／AND／且：同時包含'],
+  ['阿斯匹靈 或 Aspirin', 'OR／或／|：任一包含'],
+  ['癌細胞 -動物實驗', '-／NOT／排除：排除'],
+  ['(A | B) 且 C', '括號可組合條件'],
+  ['"drug delivery"', '引號：完整片語'],
+];
+
+export const Header = forwardRef<HTMLInputElement, Props>(function Header(
+  { query, onQuery, onFocusSearch, scopeLabel, onHome, onSettings, onStorage, onExtension, extensionReady },
+  ref,
+) {
+  const [help, setHelp] = useState(false);
+  return (
+    <header className="z-30 flex items-center gap-3 border-b border-line bg-surface px-4 py-2.5">
+      <button className="flex shrink-0 items-center gap-2 font-semibold" onClick={onHome}>
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white">
+          <BookOpen size={17} />
+        </span>
+        <span className="hidden sm:inline">LitLib</span>
+      </button>
+
+      <div className="relative mx-auto flex w-full max-w-2xl items-center gap-2 rounded-xl border border-line bg-stone-50 px-3 py-1.5 focus-within:border-brand-500 focus-within:bg-surface focus-within:ring-2 focus-within:ring-brand-100">
+        <Search size={16} className="shrink-0 text-stone-400" />
+        <input
+          ref={ref}
+          className="input-bare py-0.5 text-sm"
+          placeholder={`搜尋${scopeLabel}（支援 AND／或／-排除）`}
+          value={query}
+          onFocus={onFocusSearch}
+          onChange={(e) => onQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              if (query) onQuery('');
+              else e.currentTarget.blur();
+            }
+          }}
+        />
+        {query ? (
+          <button className="text-stone-400 hover:text-ink" aria-label="清除搜尋" onClick={() => onQuery('')}>
+            <X size={15} />
+          </button>
+        ) : (
+          <span className="hidden shrink-0 items-center gap-1 sm:flex">
+            <kbd className="kbd">/</kbd>
+            <kbd className="kbd">Ctrl K</kbd>
+          </span>
+        )}
+        <button className="text-stone-400 hover:text-ink" aria-label="搜尋語法說明" onClick={() => setHelp((h) => !h)}>
+          <HelpCircle size={15} />
+        </button>
+        {help && (
+          <div className="absolute top-full right-0 z-40 mt-2 w-80 animate-slide-in rounded-xl border border-line bg-surface p-3 text-xs shadow-xl" onMouseLeave={() => setHelp(false)}>
+            <p className="mb-2 font-semibold">搜尋語法</p>
+            <ul className="space-y-1.5">
+              {HELP.map(([ex, desc]) => (
+                <li key={ex} className="flex flex-col">
+                  <button className="self-start rounded bg-stone-100 px-1.5 py-0.5 font-mono hover:bg-brand-50" onClick={() => onQuery(ex)}>
+                    {ex}
+                  </button>
+                  <span className="text-muted">{desc}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-muted">中文支援跨字順序模糊比對（「微脂體包覆」可找到「微脂體藥物包覆技術」），英文容許拼字誤差；範圍涵蓋標題、作者、筆記、引用句與 PDF 全文。</p>
+          </div>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-0.5">
+        <SyncBadge onClick={onSettings} />
+        <button className="btn-icon relative" title={extensionReady ? '瀏覽器小工具已就緒' : '安裝瀏覽器小工具'} onClick={onExtension}>
+          <Puzzle size={17} />
+          {extensionReady && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-500" />}
+        </button>
+        <button className="btn-icon" title="儲存空間" onClick={onStorage}>
+          <HardDrive size={17} />
+        </button>
+        <button className="btn-icon" title="設定與備份" onClick={onSettings}>
+          <Settings size={17} />
+        </button>
+      </div>
+    </header>
+  );
+});

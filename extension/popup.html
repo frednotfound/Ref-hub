@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <title>存到 LitLib</title>
+    <style>
+      :root {
+        --brand: #4f46e5;
+        --brand-dark: #4338ca;
+        --line: #e7e5e4;
+        --muted: #78716c;
+        --ink: #1c1917;
+        font-family: 'Inter', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; width: 360px; color: var(--ink); background: #fafaf9; font-size: 13px; }
+      header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; background: #fff; border-bottom: 1px solid var(--line); }
+      header img { width: 22px; height: 22px; border-radius: 6px; }
+      header b { flex: 1; font-size: 14px; }
+      main { padding: 12px 14px; display: grid; gap: 10px; }
+      label { display: grid; gap: 4px; font-size: 11px; color: var(--muted); font-weight: 600; }
+      input, textarea, select {
+        width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px;
+        font: inherit; color: var(--ink); background: #fff; outline: none;
+      }
+      input:focus, textarea:focus, select:focus { border-color: var(--brand); box-shadow: 0 0 0 3px #e0e7ff; }
+      textarea { resize: vertical; min-height: 54px; }
+      .meta { display: flex; flex-wrap: wrap; gap: 4px; }
+      .chip { padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: var(--brand-dark); font-size: 11px; }
+      .chip.gray { background: #f5f5f4; color: #57534e; }
+      .row { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #44403c; }
+      button.primary {
+        width: 100%; padding: 10px; border: 0; border-radius: 10px; background: var(--brand); color: #fff;
+        font: inherit; font-weight: 600; font-size: 14px; cursor: pointer;
+      }
+      button.primary:hover { background: var(--brand-dark); }
+      button.primary:disabled { opacity: 0.5; cursor: wait; }
+      details { font-size: 12px; color: var(--muted); }
+      details summary { cursor: pointer; }
+      .error { color: #b91c1c; font-size: 12px; }
+      .hint { color: var(--muted); font-size: 11px; line-height: 1.5; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon32.png" alt="" />
+      <b>存到 LitLib</b>
+      <span id="size" class="hint"></span>
+    </header>
+    <main>
+      <label>標題<textarea id="title" rows="2"></textarea></label>
+      <div class="meta" id="meta"></div>
+      <label>存入專案
+        <select id="project"><option value="">（不指定，存入全部文獻總庫）</option></select>
+      </label>
+      <div class="row"><input type="checkbox" id="withText" checked style="width:auto" /><label for="withText" style="all:unset;cursor:pointer">附上頁面純文字摘要（可全文搜尋）</label></div>
+      <p id="error" class="error" hidden></p>
+      <button id="save" class="primary">存入 LitLib</button>
+      <details>
+        <summary>LitLib 網址設定</summary>
+        <p class="hint">開啟過一次 LitLib 網站後會自動記住網址；若你部署在其他位置，可在此修改。</p>
+        <input id="siteUrl" placeholder="https://frednotfound.github.io/litlib/" />
+      </details>
+      <p class="hint" id="projectsHint" hidden>還沒有專案清單：先開啟一次 LitLib 網站，小工具就會自動取得你的專案。</p>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

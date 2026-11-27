@@ -1,0 +1,232 @@
+@import 'tailwindcss';
+
+/* ========================================================================== */
+/*  設計 Token：要換風格時，從這裡改即可                                          */
+/* ========================================================================== */
+@theme {
+  --font-sans: 'Inter', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Noto Serif TC', 'Source Han Serif TC', 'PMingLiU', Georgia, serif;
+
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #e0e7ff;
+  --color-brand-200: #c7d2fe;
+  --color-brand-500: #6366f1;
+  --color-brand-600: #4f46e5;
+  --color-brand-700: #4338ca;
+
+  --color-surface: #ffffff;
+  --color-canvas: #fafaf9;
+  --color-line: #e7e5e4;
+  --color-ink: #1c1917;
+  --color-muted: #78716c;
+
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+  --animate-slide-in: slide-in 0.18s ease-out;
+  --animate-fade-in: fade-in 0.15s ease-out;
+
+  @keyframes shimmer {
+    0% { background-position: -400px 0; }
+    100% { background-position: 400px 0; }
+  }
+  @keyframes slide-in {
+    from { transform: translateY(-6px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-canvas text-ink font-sans antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  ::selection {
+    @apply bg-brand-200;
+  }
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors select-none
+    disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500;
+}
+@utility card {
+  @apply rounded-xl border border-line bg-surface;
+}
+
+/* ========================================================================== */
+/*  語意化元件 class                                                             */
+/* ========================================================================== */
+@layer components {
+  .btn-primary {
+    @apply btn bg-brand-600 text-white hover:bg-brand-700;
+  }
+  .btn-secondary {
+    @apply btn border border-line bg-surface text-ink hover:bg-stone-100;
+  }
+  .btn-ghost {
+    @apply btn text-stone-600 hover:bg-stone-100 hover:text-ink;
+  }
+  .btn-danger {
+    @apply btn text-red-600 hover:bg-red-50;
+  }
+  .btn-icon {
+    @apply inline-flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 transition-colors hover:bg-stone-100 hover:text-ink;
+  }
+
+  .input {
+    @apply w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm outline-none transition
+      placeholder:text-stone-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100;
+  }
+  .input-bare {
+    @apply w-full bg-transparent outline-none placeholder:text-stone-400;
+  }
+  .label {
+    @apply mb-1 block text-xs font-medium text-muted;
+  }
+
+  .card-hover {
+    @apply card transition hover:border-brand-200 hover:shadow-sm;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs text-stone-600;
+  }
+  .chip-active {
+    @apply border-brand-500 bg-brand-50 text-brand-700;
+  }
+  .tag {
+    @apply inline-flex items-center gap-1 rounded-md bg-stone-100 px-1.5 py-0.5 text-xs text-stone-600;
+  }
+
+  .status-unread {
+    @apply bg-stone-100 text-stone-600;
+  }
+  .status-reading {
+    @apply bg-amber-100 text-amber-800;
+  }
+  .status-cited {
+    @apply bg-emerald-100 text-emerald-800;
+  }
+
+  .kbd {
+    @apply rounded border border-line bg-stone-50 px-1.5 font-mono text-[10px] text-stone-500;
+  }
+
+  .section-title {
+    @apply flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase;
+  }
+
+  .skeleton {
+    background: linear-gradient(90deg, #f0efed 0px, #fafaf9 80px, #f0efed 160px);
+    background-size: 800px 100%;
+    @apply animate-shimmer rounded-md;
+  }
+
+  .mark {
+    @apply rounded-sm bg-yellow-200/80 px-px text-inherit;
+  }
+
+  .toast-stack {
+    @apply pointer-events-none fixed inset-x-0 bottom-4 z-[100] flex flex-col items-center gap-2 px-4;
+  }
+  .toast {
+    @apply pointer-events-auto flex w-full max-w-md animate-slide-in items-center gap-2 rounded-xl bg-stone-900 px-4 py-2.5 text-sm text-white shadow-lg;
+  }
+  .toast-error {
+    @apply bg-red-700;
+  }
+  .toast-success {
+    @apply bg-emerald-700;
+  }
+
+  .drawer {
+    @apply fixed inset-y-0 right-0 z-50 flex w-full max-w-md animate-fade-in flex-col border-l border-line bg-surface shadow-2xl;
+  }
+  .backdrop {
+    @apply fixed inset-0 z-40 animate-fade-in bg-stone-900/30;
+  }
+}
+
+/* ========================================================================== */
+/*  pdf.js 文字層（只取用閱讀器需要的最小樣式，避免載入整份 pdf_viewer.css）      */
+/* ========================================================================== */
+.pdf-page {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  position: relative;
+  margin: 0 auto 12px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+.pdf-page canvas {
+  display: block;
+}
+.textLayer {
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+}
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent {
+  display: contents;
+}
+.textLayer ::selection {
+  background: rgb(79 70 229 / 0.28);
+}
+.textLayer br::selection {
+  background: transparent;
+}
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+.textLayer.selecting .endOfContent {
+  top: 0;
+}
