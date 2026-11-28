@@ -170,7 +170,7 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
           <button
             className="btn-ghost px-2 py-1 text-xs"
             title="在 PDF-editor 中裁切、壓縮或編輯；存檔後會自動回傳更新"
-            onClick={() => openInPdfEditor(r.id, `${safeFilename(r.title)}.pdf`, lib.getPdf(r.id).then((x) => x?.blob))}
+            onClick={() => openInPdfEditor(r.id, `${safeFilename(r.title)}.pdf`, lib.getPdf(r.id).then((x) => x?.blob), (m, kind) => toast(m, { kind }))}
           >
             <Scissors size={13} /> 裁切／編輯 PDF
           </button>

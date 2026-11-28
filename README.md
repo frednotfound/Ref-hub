@@ -73,22 +73,16 @@ npm run build      # 型別檢查 + 建置到 dist/
    - 或在網站「設定」中直接貼上（只存在該瀏覽器）
 5. 在電腦與手機分別用同一個 Google 帳號登入即可。存取權杖約 1 小時過期，過期後點一下雲朵圖示重新授權。
 
-## PDF-editor 串接（一次設定）
+## PDF-editor 串接（不需修改 PDF-editor）
 
-PDF-editor 原本沒有接收檔案的功能，所以需要在 **PDF-editor 的 repo** 加一個外掛檔：
+LitLib 與 PDF-editor 同在 `https://frednotfound.github.io` 之下（同源），由 LitLib 開啟的分頁可以直接操作：
 
-1. 把本專案 `pdf-editor-addon/litlib-bridge.js` 複製到 PDF-editor repo，放在 `index.html` 旁邊。
-2. 在 PDF-editor 的 `index.html` 的 `</body>` 前加一行：
-   ```html
-   <script src="./litlib-bridge.js"></script>
-   ```
-3. Push 後，在 LitLib 按「裁切／編輯 PDF」：
-   - PDF 會**自動載入** PDF-editor（外掛把檔案放進頁面的「選擇檔案」欄位，不必下載再上傳）
-   - 編輯完按 PDF-editor 原本的「匯出 PDF」→ 結果**自動傳回 LitLib**並更新閱讀器，不會另外下載
-   - 頁面底部的提示列可勾選「同時下載到電腦」，或按「傳回 LitLib 並關閉」
+- 按「裁切／編輯 PDF」→ 新分頁開啟 PDF-editor，並呼叫它的 `addFiles()` **自動帶入**這篇 PDF
+- 在 PDF-editor 按「匯出 PDF」→ LitLib 接管它的 `saveBlob()`，PDF **直接傳回 LitLib**（不會下載到電腦），閱讀器、縮圖、全文搜尋立即更新；ZIP、圖片等其他匯出維持原本的下載
+- PDF-editor 底部會多一條 LitLib 提示列：可勾選「同時下載到電腦」，或按「回到 LitLib」關閉分頁
 
-外掛只在網址帶有 `?docId=...&origin=litlib` 時啟動，平常直接使用 PDF-editor 完全不受影響。
-傳輸走同源的 IndexedDB（`shared_pdf_bridge`）＋ `postMessage` ＋ `BroadcastChannel`，檔案不會離開瀏覽器。
+PDF-editor 若之後把 `addFiles` / `saveBlob` 改名，或改用自訂網域導致不同源，LitLib 會改走備援方式：
+在 PDF-editor 安裝 `pdf-editor-addon/litlib-bridge.js`（放在 `index.html` 旁，並在 `</body>` 前加 `<script src="./litlib-bridge.js"></script>`）。
 
 ## 附件與標籤
 

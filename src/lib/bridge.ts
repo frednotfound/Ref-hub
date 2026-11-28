@@ -1,6 +1,12 @@
 /**
  * 與同源工具 PDF-editor 的雙向橋接。
  *
+ * 主要方式：LitLib 與 PDF-editor 同在 https://frednotfound.github.io 之下（同源），
+ * 由 LitLib 開啟的視窗可以直接操作：呼叫 PDF-editor 的 addFiles() 帶入檔案、
+ * 接管 saveBlob() 把匯出的 PDF 接回來。PDF-editor 不需要任何修改。
+ *
+ * 以下為備援方式（PDF-editor 端安裝 pdf-editor-addon/litlib-bridge.js 時使用）：
+ *
  * 傳送：
  *   1. 以新分頁開啟 PDF-editor（?docId=...&origin=litlib）
  *   2. 將 Blob 寫入同源共享 IndexedDB：shared_pdf_bridge / exchange / key = docId
@@ -63,25 +69,166 @@ function getChannel(): BroadcastChannel | null {
   return channel;
 }
 
+/* -------------------------------------------------------------------------- */
+/*  方式一（主要）：直接操作同源的 PDF-editor 視窗，不需修改 PDF-editor             */
+/* -------------------------------------------------------------------------- */
+
+/** PDF-editor 頁面上我們會用到的全域函式（classic script 的頂層 function 會掛在 window 上） */
+type EditorWindow = Window & {
+  addFiles?: (files: File[]) => Promise<void>;
+  saveBlob?: (blob: Blob, name: string) => void;
+  File: typeof File;
+};
+
+export type BridgeNotify = (message: string, kind: 'info' | 'success' | 'error') => void;
+
+/** startBridgeListener 註冊後，直接操作視窗時也走同一個（含去重）的處理流程 */
+let activeDeliver: ((docId: string, blob: Blob) => Promise<void>) | null = null;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** 等 PDF-editor 載入完成；跨來源（例如改用自訂網域）時回傳 false，改走備援方式 */
+async function waitForEditor(win: EditorWindow, timeoutMs = 20000): Promise<boolean> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (win.closed) return false;
+    try {
+      if (
+        win.location.href !== 'about:blank' &&
+        win.document.readyState === 'complete' &&
+        typeof win.addFiles === 'function' &&
+        typeof win.saveBlob === 'function'
+      ) {
+        return true;
+      }
+    } catch {
+      return false; // 不同來源，無法直接操作
+    }
+    await sleep(150);
+  }
+  return false;
+}
+
+/** 在 PDF-editor 底部放一條提示列（不遮住它的頂部工具列） */
+function mountBanner(win: EditorWindow, name: string) {
+  const doc = win.document;
+  const bar = doc.createElement('div');
+  bar.setAttribute('data-litlib', '');
+  // PDF-editor 的 body 是整頁高度的直向 flex：提示列當成最後一列，工作台自動縮短，不會蓋住任何內容
+  const inFlow = win.getComputedStyle(doc.body).display === 'flex';
+  bar.style.cssText =
+    (inFlow ? 'flex:none;position:relative;' : 'position:fixed;left:0;right:0;bottom:0;') +
+    'z-index:2147483646;display:flex;align-items:center;gap:10px;padding:8px 14px;' +
+    'background:#334155;color:#fff;font:13px/1.4 Inter,"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;' +
+    'box-shadow:0 -2px 8px rgba(15,23,42,.12)';
+  // PDF-editor 自己的提示訊息往上移，避免與提示列重疊
+  const style = doc.createElement('style');
+  style.textContent = '.toasts{bottom:calc(64px + env(safe-area-inset-bottom)) !important}';
+  doc.head.appendChild(style);
+  const brand = doc.createElement('b');
+  brand.textContent = '📚 LitLib';
+  const msg = doc.createElement('span');
+  msg.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+  const label = doc.createElement('label');
+  label.style.cssText = 'display:flex;align-items:center;gap:4px;cursor:pointer;opacity:.85;white-space:nowrap';
+  const check = doc.createElement('input');
+  check.type = 'checkbox';
+  check.style.margin = '0';
+  label.append(check, doc.createTextNode(' 同時下載到電腦'));
+  const close = doc.createElement('button');
+  close.textContent = '回到 LitLib';
+  close.style.cssText = 'border:0;border-radius:6px;padding:5px 10px;background:#fff;color:#0f172a;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap';
+  bar.append(brand, msg, label, close);
+  doc.body.appendChild(bar);
+  const setMsg = (text: string) => {
+    msg.textContent = text;
+    msg.title = text;
+  };
+  setMsg(`正在載入「${name}」…`);
+  return { setMsg, alsoDownload: () => check.checked, closeButton: close };
+}
+
+async function driveEditor(win: EditorWindow, docId: string, name: string, blob: Blob, notify?: BridgeNotify): Promise<boolean> {
+  if (!(await waitForEditor(win))) return false;
+  const addFiles = win.addFiles;
+  const originalSave = win.saveBlob;
+  if (!addFiles || !originalSave) return false;
+
+  const banner = mountBanner(win, name);
+
+  // 接管匯出：PDF 直接傳回 LitLib，其他格式（ZIP、圖片）維持原本的下載
+  win.saveBlob = (out: Blob, outName: string) => {
+    const isPdf = /\.pdf$/i.test(outName) || /pdf/i.test(out.type);
+    if (!isPdf) {
+      originalSave(out, outName);
+      return;
+    }
+    if (banner.alsoDownload()) originalSave(out, outName);
+    const copy = new Blob([out], { type: 'application/pdf' }); // 轉成 LitLib 視窗的 Blob
+    banner.setMsg('正在傳回 LitLib…');
+    const deliver = activeDeliver;
+    if (!deliver) {
+      banner.setMsg('LitLib 分頁已關閉，請勾選「同時下載到電腦」後再匯出一次。');
+      return;
+    }
+    void deliver(docId, copy).then(
+      () => banner.setMsg(`✓ 已傳回 LitLib（${Math.round(copy.size / 1024).toLocaleString()} KB）。可繼續編輯再匯出，或按右側按鈕回到 LitLib。`),
+      () => banner.setMsg('傳回失敗，請勾選「同時下載到電腦」後再匯出一次。'),
+    );
+  };
+
+  banner.closeButton.addEventListener('click', () => {
+    // 清空 PDF-editor 的頁面清單，避免關閉時跳出「確定離開？」
+    try {
+      (win as unknown as { eval: (code: string) => unknown }).eval('S.pages.length = 0');
+    } catch {
+      /* ignore */
+    }
+    window.focus();
+    win.close();
+  });
+
+  try {
+    await addFiles([new win.File([blob], name, { type: 'application/pdf' })]);
+    banner.setMsg(`已載入「${name}」。編輯完成後按 PDF-editor 的匯出／下載，結果會自動傳回 LitLib。`);
+    return true;
+  } catch (err) {
+    banner.setMsg('載入失敗，請手動加入檔案。');
+    notify?.(`PDF-editor 載入失敗：${err instanceof Error ? err.message : String(err)}`, 'error');
+    return true;
+  }
+}
+
 /**
- * 必須在點擊事件中同步呼叫（避免彈出視窗被封鎖），Blob 以 Promise 傳入。
+ * 「裁切／編輯 PDF」：必須在點擊事件中同步呼叫（避免新分頁被彈出視窗封鎖），Blob 以 Promise 傳入。
+ * 先嘗試直接操作同源視窗；不行時才改用共享 IndexedDB／postMessage（需要 PDF-editor 安裝外掛）。
  */
-export function openInPdfEditor(docId: string, name: string, blobPromise: Promise<Blob | undefined>): void {
+export function openInPdfEditor(docId: string, name: string, blobPromise: Promise<Blob | undefined>, notify?: BridgeNotify): void {
   const url = `${PDF_EDITOR_URL}?docId=${encodeURIComponent(docId)}&origin=litlib`;
-  const win = window.open(url, '_blank');
+  const win = window.open(url, '_blank') as EditorWindow | null;
+  if (!win) {
+    notify?.('瀏覽器封鎖了新分頁，請允許此網站開啟彈出視窗', 'error');
+    return;
+  }
   void (async () => {
     const blob = await blobPromise;
-    if (!blob) return;
+    if (!blob) {
+      notify?.('找不到這篇文獻的 PDF', 'error');
+      return;
+    }
+    if (await driveEditor(win, docId, name, blob, notify)) return;
+    if (win.closed) return;
+    // 備援：寫入共享 IndexedDB，交給 PDF-editor 端的外掛（若有安裝）
     const db = await openBridge();
     const rec: ExchangeRecord = { docId, blob, name, origin: 'litlib', status: 'pending', updatedAt: Date.now() };
     await db.put(STORE, rec, docId);
     getChannel()?.postMessage({ type: 'PDF_READY', docId, name });
-    // 若對方已載入完成，也嘗試直接送出
     try {
-      win?.postMessage({ type: 'LITLIB_PDF', docId, blob, name }, PDF_EDITOR_ORIGIN);
+      win.postMessage({ type: 'LITLIB_PDF', docId, blob, name }, PDF_EDITOR_ORIGIN);
     } catch {
-      /* 尚未載入時會失敗，等待 PDF_EDITOR_READY */
+      /* ignore */
     }
+    notify?.('無法自動帶入 PDF-editor，請在 PDF-editor 手動加入檔案', 'info');
   })();
 }
 
@@ -104,6 +251,7 @@ export function startBridgeListener(onEdited: EditedHandler): () => void {
       /* ignore */
     }
   };
+  activeDeliver = deliver;
 
   const scanEdited = async () => {
     try {
@@ -168,6 +316,7 @@ export function startBridgeListener(onEdited: EditedHandler): () => void {
   void scanEdited();
 
   return () => {
+    if (activeDeliver === deliver) activeDeliver = null;
     window.removeEventListener('message', onMessage);
     ch?.removeEventListener('message', onChannel);
     window.removeEventListener('storage', onStorage);

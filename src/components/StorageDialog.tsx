@@ -76,7 +76,7 @@ export default function StorageDialog({ onClose }: { onClose: () => void }) {
                 {p.size > LARGE && (
                   <button
                     className="btn-secondary px-2 py-1 text-xs"
-                    onClick={() => openInPdfEditor(p.id, `${safeFilename(titleOf(p.id))}.pdf`, lib.getPdf(p.id).then((x) => x?.blob))}
+                    onClick={() => openInPdfEditor(p.id, `${safeFilename(titleOf(p.id))}.pdf`, lib.getPdf(p.id).then((x) => x?.blob), (m, kind) => toast(m, { kind }))}
                   >
                     <Scissors size={12} /> 前往 PDF-editor 壓縮
                   </button>
