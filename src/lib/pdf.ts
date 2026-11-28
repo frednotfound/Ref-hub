@@ -99,3 +99,22 @@ export function guessTitleFromHead(head: string): string {
     .filter((l) => l.length >= 8 && l.length <= 200 && !/^(doi|https?:|www\.|vol|page|received|accepted|copyright|©)/i.test(l));
   return lines[0] ?? '';
 }
+
+/**
+ * 從 PDF 文字找出摘要段落（中英文）：
+ * 「Abstract／Summary／摘要」之後，到「Keywords／Introduction／關鍵詞／前言」等標題之前。
+ */
+export function extractAbstractFromText(text: string): string | null {
+  const head = text.slice(0, 20000);
+  const start = /(?:^|\n)\s*(?:a\s?b\s?s\s?t\s?r\s?a\s?c\s?t|summary|摘\s*要)\s*[:：.\-—]?\s*/i.exec(head);
+  if (!start) return null;
+  const rest = head.slice(start.index + start[0].length);
+  const end = /\n\s*(?:key\s?words?|index terms|(?:\d\.?\s*|i\.\s*)?introduction|background\b|關\s*鍵\s*(?:詞|字)|前\s*言|緒\s*論|壹\s*、)/i.exec(rest);
+  const body = (end ? rest.slice(0, end.index) : rest.slice(0, 2500))
+    .replace(/([a-z])-\n([a-z])/g, '$1$2')
+    .replace(/([\u3000-\u9fff])\n(?=[\u3000-\u9fff])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 4000);
+  return body.length >= 80 ? body : null;
+}

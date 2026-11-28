@@ -44,6 +44,7 @@ function scrapePage() {
     pages: first && last ? `${first}-${last}` : first,
     publisher: one('citation_publisher', 'dc.publisher'),
     siteName: one('og:site_name'),
+    abstract: one('citation_abstract', 'dc.description', 'description', 'og:description').slice(0, 6000),
     lang: document.documentElement.lang || '',
     text: text.slice(0, 20000),
   };
@@ -74,7 +75,9 @@ async function buildParam(payload) {
     if (encoded.length <= MAX_PARAM || !text) return encoded;
     text = text.slice(0, Math.floor(text.length * 0.6));
   }
-  return encodePayload({ ...payload, text: undefined });
+  const encoded = await encodePayload({ ...payload, text: undefined });
+  if (encoded.length <= MAX_PARAM) return encoded;
+  return encodePayload({ ...payload, text: undefined, abstract: payload.abstract ? payload.abstract.slice(0, 1500) : undefined });
 }
 
 function renderMeta(d) {
@@ -89,6 +92,7 @@ function renderMeta(d) {
   if (d.doi) add(`DOI ${d.doi.replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')}`);
   if (d.authors && d.authors.length) add(`${d.authors.length} 位作者`);
   if (d.date) add(d.date.slice(0, 10));
+  if (d.abstract) add('含摘要');
   if (d.journal) add(d.journal, true);
   else if (d.siteName) add(d.siteName, true);
   if (d.text) add(`${d.text.length.toLocaleString()} 字摘要`, true);
@@ -154,6 +158,7 @@ async function save() {
       publisher: scraped.publisher || undefined,
       siteName: scraped.siteName || undefined,
       lang: scraped.lang || undefined,
+      abstract: scraped.abstract || undefined,
       text: $('withText').checked ? scraped.text : undefined,
       project: project || undefined,
     };

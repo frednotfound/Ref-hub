@@ -1,4 +1,4 @@
-import type { LibraryFile, Project, Reference, Tombstone } from '../types';
+import type { LibraryFile, Project, Reference, TagColorMap, Tombstone } from '../types';
 import { nowIso } from './util';
 
 interface Stamped {
@@ -32,11 +32,14 @@ export interface MergedLibrary {
   projects: Project[];
   references: Reference[];
   purged: Tombstone[];
+  tagColors: TagColorMap;
 }
 
+const EMPTY_COLORS: TagColorMap = { colors: {}, updatedAt: '' };
+
 export function mergeLibraries(
-  local: { projects: Project[]; references: Reference[]; purged: Tombstone[] },
-  remote: Pick<LibraryFile, 'projects' | 'references' | 'purged'> | null,
+  local: { projects: Project[]; references: Reference[]; purged: Tombstone[]; tagColors?: TagColorMap },
+  remote: Pick<LibraryFile, 'projects' | 'references' | 'purged' | 'tagColors'> | null,
 ): MergedLibrary {
   const purged = mergeTombstones(local.purged, remote?.purged ?? []);
   const purgedMap = new Map(purged.map((t) => [t.id, t.at]));
@@ -45,7 +48,10 @@ export function mergeLibraries(
   const references = mergeList(local.references, remote?.references ?? [], purgedMap).map((r) =>
     r.projectIds.every((id) => projectIds.has(id)) ? r : { ...r, projectIds: r.projectIds.filter((id) => projectIds.has(id)) },
   );
-  return { projects, references, purged };
+  const lc = local.tagColors ?? EMPTY_COLORS;
+  const rc = remote?.tagColors ?? EMPTY_COLORS;
+  const tagColors = rc.updatedAt > lc.updatedAt ? rc : lc;
+  return { projects, references, purged, tagColors };
 }
 
 /** 用來比較兩份資料是否相同的簽章 */
@@ -56,8 +62,8 @@ export function signature(items: Stamped[]): string {
     .join('|');
 }
 
-export function toLibraryFile(projects: Project[], references: Reference[], purged: Tombstone[]): LibraryFile {
-  return { app: 'litlib', version: 1, exportedAt: nowIso(), projects, references, purged };
+export function toLibraryFile(projects: Project[], references: Reference[], purged: Tombstone[], tagColors?: TagColorMap): LibraryFile {
+  return { app: 'litlib', version: 1, exportedAt: nowIso(), projects, references, purged, tagColors };
 }
 
 /** 匯入檔案時的基本驗證與欄位補齊 */
@@ -90,5 +96,6 @@ export function sanitizeLibraryFile(raw: unknown): LibraryFile {
     projects: data.projects as Project[],
     references,
     purged: Array.isArray(data.purged) ? data.purged : [],
+    tagColors: data.tagColors && typeof data.tagColors === 'object' && data.tagColors.colors ? data.tagColors : undefined,
   };
 }

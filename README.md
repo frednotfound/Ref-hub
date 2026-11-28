@@ -73,49 +73,29 @@ npm run build      # 型別檢查 + 建置到 dist/
    - 或在網站「設定」中直接貼上（只存在該瀏覽器）
 5. 在電腦與手機分別用同一個 Google 帳號登入即可。存取權杖約 1 小時過期，過期後點一下雲朵圖示重新授權。
 
-## PDF-editor 串接協定
+## PDF-editor 串接（一次設定）
 
-LitLib 與 PDF-editor 同屬 `https://frednotfound.github.io` 來源，因此可共用 IndexedDB。點「裁切／編輯 PDF」時：
+PDF-editor 原本沒有接收檔案的功能，所以需要在 **PDF-editor 的 repo** 加一個外掛檔：
 
-1. 開新分頁：`https://frednotfound.github.io/PDF-editor/?docId=<reference.id>&origin=litlib`
-2. 把 PDF 寫入 IndexedDB `shared_pdf_bridge` → store `exchange` → key = `docId`，值為
-   `{ docId, blob, name, origin: 'litlib', status: 'pending', updatedAt }`
-3. 透過 `BroadcastChannel('shared_pdf_bridge')` 廣播 `{ type: 'PDF_READY', docId }`
+1. 把本專案 `pdf-editor-addon/litlib-bridge.js` 複製到 PDF-editor repo，放在 `index.html` 旁邊。
+2. 在 PDF-editor 的 `index.html` 的 `</body>` 前加一行：
+   ```html
+   <script src="./litlib-bridge.js"></script>
+   ```
+3. Push 後，在 LitLib 按「裁切／編輯 PDF」：
+   - PDF 會**自動載入** PDF-editor（外掛把檔案放進頁面的「選擇檔案」欄位，不必下載再上傳）
+   - 編輯完按 PDF-editor 原本的「匯出 PDF」→ 結果**自動傳回 LitLib**並更新閱讀器，不會另外下載
+   - 頁面底部的提示列可勾選「同時下載到電腦」，或按「傳回 LitLib 並關閉」
 
-PDF-editor 端需要加入的接收／回傳程式（範例）：
+外掛只在網址帶有 `?docId=...&origin=litlib` 時啟動，平常直接使用 PDF-editor 完全不受影響。
+傳輸走同源的 IndexedDB（`shared_pdf_bridge`）＋ `postMessage` ＋ `BroadcastChannel`，檔案不會離開瀏覽器。
 
-```js
-const params = new URLSearchParams(location.search);
-const docId = params.get('docId');
-if (docId && params.get('origin') === 'litlib') {
-  // 讀取：方式一，直接讀共享 IndexedDB
-  const db = await new Promise((ok, err) => {
-    const req = indexedDB.open('shared_pdf_bridge');
-    req.onsuccess = () => ok(req.result);
-    req.onerror = () => err(req.error);
-  });
-  const rec = await new Promise((ok) => {
-    const r = db.transaction('exchange').objectStore('exchange').get(docId);
-    r.onsuccess = () => ok(r.result);
-  });
-  if (rec) openPdf(rec.blob, rec.name);
-  // 方式二（備援）：請 LitLib 用 postMessage 送過來
-  window.opener?.postMessage({ type: 'PDF_EDITOR_READY', docId }, 'https://frednotfound.github.io');
-  window.addEventListener('message', (e) => {
-    if (e.origin === 'https://frednotfound.github.io' && e.data?.type === 'LITLIB_PDF') openPdf(e.data.blob, e.data.name);
-  });
-}
+## 附件與標籤
 
-// 編輯完成後回傳（任選其一或全部）
-function sendBack(editedBlob) {
-  window.opener?.postMessage({ type: 'PDF_EDITED', docId, blob: editedBlob }, 'https://frednotfound.github.io');
-  new BroadcastChannel('shared_pdf_bridge').postMessage({ type: 'PDF_EDITED', docId, blob: editedBlob });
-  // 或寫回 exchange：{ docId, blob, origin: 'pdf-editor', status: 'edited', updatedAt: Date.now() }
-  // 再設定 localStorage.setItem('shared_pdf_bridge:edited', JSON.stringify({ docId, t: Date.now() }))
-}
-```
-
-LitLib 收到後會更新 `pdfBlobs`、重新萃取全文並即時重新渲染閱讀器。
+- **附件**：登入 Google 後，可在文獻資訊欄上傳任何檔案（補充資料、圖表、投影片…，單檔 100 MB 以內）。
+  檔案存在你自己 Google Drive 的應用程式資料夾（與同步使用同一個 `drive.appdata` 權限，不需重新設定），
+  在 Drive 網頁上看不到，但在任何登入同帳號的裝置都能從 LitLib 開啟或下載。永久刪除文獻時會一併刪除附件。
+- **標籤**：9 種低飽和顏色，顏色會跨裝置同步。搜尋 `#標籤名` 只找有該標籤的文獻；點卡片上的標籤也會直接搜尋。
 
 ## 瀏覽器擴充功能
 

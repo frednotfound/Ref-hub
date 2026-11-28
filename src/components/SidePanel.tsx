@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { BookText, ClipboardCopy, ExternalLink, NotebookPen, Plus, Quote, Settings2, Table2, Trash2, X } from 'lucide-react';
+import { BookText, ClipboardCopy, ExternalLink, NotebookPen, Plus, Quote, Settings2, Table2, Trash2 } from 'lucide-react';
 import { useAutosave } from '../hooks';
 import { citeNarrative, citeParenthetical, formatReference } from '../lib/apa';
 import { copyRich, copyText } from '../lib/clipboard';
@@ -10,6 +10,8 @@ import { useLibrary } from '../store/library';
 import { useToast } from '../store/toast';
 import type { Quote as QuoteT, Reference } from '../types';
 import { MetaDrawer } from './MetaDrawer';
+import { AbstractSection, Attachments, UrlField } from './InfoSections';
+import { TagPicker } from './TagPicker';
 import { TYPE_LABEL } from './ReferenceCard';
 import { StatusSegment } from './ui';
 
@@ -39,43 +41,6 @@ function AutoText({
   );
 }
 
-function TagEditor({ tags, onChange }: { tags: string[]; onChange: (t: string[]) => void }) {
-  const [v, setV] = useState('');
-  const add = () => {
-    const parts = v
-      .split(/[,，#\s]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (parts.length) onChange([...new Set([...tags, ...parts])]);
-    setV('');
-  };
-  return (
-    <div className="flex flex-wrap items-center gap-1">
-      {tags.map((t) => (
-        <span key={t} className="tag">
-          #{t}
-          <button aria-label={`移除標籤 ${t}`} className="opacity-50 hover:opacity-100" onClick={() => onChange(tags.filter((x) => x !== t))}>
-            <X size={10} />
-          </button>
-        </span>
-      ))}
-      <input
-        className="input-bare w-24 text-xs"
-        placeholder="＋標籤"
-        value={v}
-        onChange={(e) => setV(e.target.value)}
-        onBlur={add}
-        onKeyDown={(e) => {
-          if ((e.key === 'Enter' || e.key === ',') && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            add();
-          }
-        }}
-      />
-    </div>
-  );
-}
-
 function Section({ icon, title, extra, children }: { icon: ReactNode; title: string; extra?: ReactNode; children: ReactNode }) {
   return (
     <section className="border-b border-line px-4 py-4 last:border-b-0">
@@ -96,10 +61,11 @@ interface Props {
   projectId: string | null;
   onJump: (page: number) => void;
   readOnly?: boolean;
+  onTagClick?: (tag: string) => void;
 }
 
 /** 右欄：引用句、自由筆記、比較矩陣 */
-export function SidePanel({ r, projectId, onJump, readOnly }: Props) {
+export function SidePanel({ r, projectId, onJump, readOnly, onTagClick }: Props) {
   const lib = useLibrary();
   const toast = useToast();
   const [drawer, setDrawer] = useState(false);
@@ -155,11 +121,11 @@ export function SidePanel({ r, projectId, onJump, readOnly }: Props) {
                 <Settings2 size={13} /> 書目資料
               </button>
             </div>
-            <div className="mt-2">
-              <TagEditor tags={r.tags} onChange={(tags) => update({ tags })} />
-            </div>
           </>
         )}
+        <div className="mt-2.5">
+          <TagPicker tags={r.tags} readOnly={readOnly} onChange={(tags) => void update({ tags })} onTagClick={onTagClick} />
+        </div>
         <div className="mt-3 flex flex-wrap gap-1.5">
           <button className="btn-secondary px-2 py-1 text-xs" onClick={() => void copy(citeParenthetical(r))}>
             {citeParenthetical(r)}
@@ -185,6 +151,18 @@ export function SidePanel({ r, projectId, onJump, readOnly }: Props) {
           )}
         </div>
       </div>
+
+      {/* 網址、摘要、附件 */}
+      <Section icon={<BookText size={13} />} title="網址與摘要">
+        <div className="space-y-4">
+          <div>
+            <span className="label">網址</span>
+            <UrlField r={r} readOnly={readOnly} onSave={(url) => update({ url })} />
+          </div>
+          <AbstractSection r={r} readOnly={readOnly} onSave={(abstract) => update({ abstract })} />
+          <Attachments r={r} readOnly={readOnly} />
+        </div>
+      </Section>
 
       {/* 引用句 */}
       <Section

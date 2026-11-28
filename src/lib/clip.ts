@@ -41,6 +41,7 @@ export async function decodeClip(param: string): Promise<ClipPayload | null> {
       publisher: data.publisher ? String(data.publisher) : undefined,
       lang: data.lang ? String(data.lang) : undefined,
       text: data.text ? String(data.text).slice(0, 20000) : undefined,
+      abstract: data.abstract ? String(data.abstract).slice(0, 6000) : undefined,
       project: data.project ? String(data.project) : undefined,
     };
   } catch {
@@ -68,5 +69,6 @@ export function clipToDraft(c: ClipPayload): RefDraft {
     pages: c.pages,
     publisher: c.publisher,
     snapshotText: c.text,
+    abstract: c.abstract,
   };
 }

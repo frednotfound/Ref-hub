@@ -41,9 +41,12 @@ interface Props {
   query: string;
   navigate: (v: View) => void;
   openRef: (refId: string, projectId: string | null) => void;
+  /** 設定搜尋字串（點標籤時搜尋 #標籤） */
+  onSearch?: (q: string) => void;
 }
 
-export function ProjectView({ projectId, query, navigate, openRef }: Props) {
+export function ProjectView({ projectId, query, navigate, openRef, onSearch }: Props) {
+  const searchTag = onSearch ? (t: string) => onSearch(`#${t}`) : undefined;
   const lib = useLibrary();
   const { pending } = useAdder();
   const toast = useToast();
@@ -369,6 +372,7 @@ export function ProjectView({ projectId, query, navigate, openRef }: Props) {
               onOpen={() => openRef(r.id, projectId)}
               onStatus={(s) => lib.updateReference(r.id, { status: s })}
               onDelete={() => trashWithUndo([r.id])}
+              onTagClick={searchTag}
             />
           ))}
           {!visible.length && !myPending.length && (
@@ -410,6 +414,7 @@ export function ProjectView({ projectId, query, navigate, openRef }: Props) {
           r={previewRef}
           stats={{ total: scoped.length, unread: counts.unread, reading: counts.reading, cited: counts.cited }}
           onOpen={(id) => openRef(id, projectId)}
+          onTagClick={searchTag}
         />
       </aside>
       {sources}

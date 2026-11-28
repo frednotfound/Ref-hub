@@ -9,6 +9,8 @@ import { useLibrary } from '../store/library';
 import { useToast } from '../store/toast';
 import type { Author, Lang, Reference } from '../types';
 import { InlineEditableText } from './InlineEditableText';
+import { AbstractSection, Attachments, UrlField } from './InfoSections';
+import { TagPicker } from './TagPicker';
 import { TYPE_LABEL } from './ReferenceCard';
 import { StatusSegment } from './ui';
 
@@ -23,6 +25,8 @@ interface Props {
   r: Reference | null;
   stats: ProgressStats;
   onOpen: (refId: string) => void;
+  /** 點標籤時搜尋該標籤 */
+  onTagClick?: (tag: string) => void;
 }
 
 /* ----------------------------- 自動存檔提示 ----------------------------- */
@@ -147,7 +151,7 @@ function EmptyPanel({ stats }: { stats: ProgressStats }) {
 /* ----------------------------- 主元件 ----------------------------- */
 
 /** 側邊預覽窗格：輕量縮圖 + 原地點擊編輯（不掛載完整 PDF.js 閱讀器） */
-export function PreviewPane({ r, stats, onOpen }: Props) {
+export function PreviewPane({ r, stats, onOpen, onTagClick }: Props) {
   const lib = useLibrary();
   const toast = useToast();
   const { state, visible, track } = useSaveIndicator();
@@ -278,20 +282,19 @@ export function PreviewPane({ r, stats, onOpen }: Props) {
               )}
             </div>
           </Row>
+          <Row label="網址">
+            <UrlField r={r} onSave={(url) => save({ url })} />
+          </Row>
+          <Row label="標籤">
+            <div className="py-0.5">
+              <TagPicker tags={r.tags} onChange={(tags) => void save({ tags })} onTagClick={onTagClick} />
+            </div>
+          </Row>
         </div>
 
-        <section className="mt-5">
-          <h3 className="section-title mb-1">摘要</h3>
-          <InlineEditableText
-            key={`abstract:${r.id}`}
-            ariaLabel="摘要"
-            value={r.abstract ?? ''}
-            multiline
-            placeholder="點此貼上或輸入摘要"
-            className="text-sm leading-6 text-ink"
-            onSave={(v) => save({ abstract: v.trim() || undefined })}
-          />
-        </section>
+        <div className="mt-5">
+          <AbstractSection r={r} onSave={(abstract) => save({ abstract })} />
+        </div>
 
         <section className="mt-5">
           <h3 className="section-title mb-1">快速筆記</h3>
@@ -305,6 +308,10 @@ export function PreviewPane({ r, stats, onOpen }: Props) {
             onSave={(notes) => save({ notes })}
           />
         </section>
+
+        <div className="mt-5">
+          <Attachments r={r} />
+        </div>
 
         {r.quotes.length > 0 && (
           <section className="mt-5">

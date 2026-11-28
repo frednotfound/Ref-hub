@@ -48,6 +48,7 @@ const HELP: Array<[string, string]> = [
   ['癌細胞 -動物實驗', '-／NOT／排除：排除'],
   ['(A | B) 且 C', '括號可組合條件'],
   ['"drug delivery"', '引號：完整片語'],
+  ['#機轉', '#標籤：只找有這個標籤的文獻（點卡片上的標籤也可以）'],
 ];
 
 export const Header = forwardRef<HTMLInputElement, Props>(function Header(
@@ -58,7 +59,7 @@ export const Header = forwardRef<HTMLInputElement, Props>(function Header(
   return (
     <header className="z-30 shrink-0 border-b border-line bg-chrome">
       {/* 第一列：Logo、上一步／下一步、分頁、搜尋、工具 */}
-      <div className="flex h-11 items-stretch gap-2 pr-3 pl-3">
+      <div className="tab-row flex h-11 items-stretch gap-2 pr-3 pl-3">
         <button className="flex shrink-0 items-center" onClick={onHome} title="LitLib 專案庫" aria-label="回到專案庫">
           <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-white">
             <BookOpen size={15} />
@@ -130,7 +131,7 @@ export const Header = forwardRef<HTMLInputElement, Props>(function Header(
       </div>
 
       {/* 第二列：目前位置 */}
-      <div className="flex h-9 items-center border-t border-line bg-surface px-4">{crumbs}</div>
+      <div className="flex h-9 items-center bg-surface px-4">{crumbs}</div>
     </header>
   );
 });

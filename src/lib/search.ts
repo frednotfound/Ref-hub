@@ -20,7 +20,7 @@ const NOT_WORDS = new Set(['not', '排除', '非']);
 
 export function tokenize(input: string): Token[] {
   const tokens: Token[] = [];
-  const s = input.replace(/[（]/g, '(').replace(/[）]/g, ')').replace(/[“”「」『』]/g, '"');
+  const s = input.replace(/＃/g, '#').replace(/[（]/g, '(').replace(/[）]/g, ')').replace(/[“”「」『』]/g, '"');
   let i = 0;
   while (i < s.length) {
     const ch = s[i];
@@ -218,7 +218,7 @@ export function highlightRanges(text: string, terms: string[]): Array<[number, n
   const lower = text.toLowerCase();
   const ranges: Array<[number, number]> = [];
   for (const raw of terms) {
-    const t = raw.toLowerCase();
+    const t = raw.replace(/^[#＃]/, '').toLowerCase();
     if (!t) continue;
     let found = false;
     let idx = lower.indexOf(t);
@@ -262,6 +262,8 @@ interface SearchDoc {
   notes: string;
   quotes: string;
   abstract: string;
+  /** 標籤（小寫），供 #標籤 精準搜尋 */
+  tagsLc: string[];
   /** 全部小寫的短欄位合併字串 */
   shortLc: string;
   /** 全文（網頁快照 + PDF 萃取文字），小寫 */
@@ -289,6 +291,7 @@ export function buildIndex(refs: Reference[], pdfTexts: Map<string, string>): Se
       notes: r.notes,
       quotes,
       abstract: r.abstract ?? '',
+      tagsLc: r.tags.map((t) => t.toLowerCase()),
       shortLc: [r.title, authors, meta, r.notes, quotes, r.abstract ?? ''].join(' \u0001 ').toLowerCase(),
       fullLc: fullRaw.toLowerCase(),
       fullRaw,
@@ -316,6 +319,12 @@ function matchTerm(index: SearchIndex, raw: string): Set<string> {
   const t = raw.normalize('NFKC').toLowerCase();
   const hit = new Set<string>();
   if (!t) return hit;
+  // #標籤：只比對標籤（完全相同或開頭相同）
+  if (t.startsWith('#') && t.length > 1) {
+    const tag = t.slice(1);
+    for (const d of index.docs) if (d.tagsLc.some((x) => x === tag || x.startsWith(tag))) hit.add(d.id);
+    return hit;
+  }
   const cjk = hasCJK(t);
   const span = fuzzySpan(t.length);
   for (const d of index.docs) {
@@ -387,7 +396,9 @@ export function runSearch(index: SearchIndex, query: string): SearchResult | nul
   return { ids, terms, snippets };
 }
 
-function makeSnippet(d: SearchDoc, terms: string[]): { source: string; text: string } | null {
+function makeSnippet(d: SearchDoc, allTerms: string[]): { source: string; text: string } | null {
+  // #標籤 只比對標籤，不需要內文片段
+  const terms = allTerms.filter((t) => !t.startsWith('#'));
   if (!terms.length) return null;
   const titleLc = `${d.title} ${d.authors}`.toLowerCase();
   if (terms.every((t) => titleLc.includes(t.toLowerCase()))) return null;

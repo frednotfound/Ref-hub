@@ -1,4 +1,4 @@
-import type { Tombstone } from '../types';
+import type { TagColorMap, Tombstone } from '../types';
 
 /** 只存在本機 localStorage 的偏好設定（不同步） */
 const K = {
@@ -11,6 +11,7 @@ const K = {
   token: 'litlib.gToken',
   sort: 'litlib.sort',
   preview: 'litlib.previewMode',
+  tagColors: 'litlib.tagColors',
 } as const;
 
 function read<T>(key: string, fallback: T): T {
@@ -51,6 +52,8 @@ export const settings = {
   setUiMode: (v: UiMode) => write(K.uiMode, v === 'auto' ? null : v),
   getSplit: () => read<number>(K.split, 0.6),
   setSplit: (v: number) => write(K.split, v),
+  getTagColors: () => read<TagColorMap>(K.tagColors, { colors: {}, updatedAt: '' }),
+  setTagColors: (v: TagColorMap) => write(K.tagColors, v),
   getPreview: () => read<boolean>(K.preview, false),
   setPreview: (v: boolean) => write(K.preview, v ? true : null),
   getSort: () => read<SortKey>(K.sort, 'updated'),

@@ -198,7 +198,19 @@
       text-[13px] text-muted transition-colors hover:bg-stone-200/60 hover:text-ink;
   }
   .tab-active {
-    @apply z-10 -mb-px h-[33px] border-line bg-surface text-ink hover:bg-surface;
+    @apply z-10 border-line bg-surface text-ink hover:bg-surface;
+  }
+  /* 分頁列：可左右捲動但不顯示任何捲軸 */
+  .tab-scroller {
+    @apply flex min-w-0 flex-1 items-end gap-0.5 self-stretch overflow-x-auto overflow-y-hidden;
+    scrollbar-width: none;
+  }
+  .tab-scroller::-webkit-scrollbar {
+    display: none;
+  }
+  /* 第一列底部的分隔線畫在容器內側，作用中的分頁（白底）會蓋住它，看起來與下方相連 */
+  .tab-row {
+    box-shadow: inset 0 -1px 0 var(--color-line);
   }
   .tab-close {
     @apply ml-0.5 shrink-0 rounded p-0.5 opacity-0 transition hover:bg-stone-200 group-hover:opacity-70;

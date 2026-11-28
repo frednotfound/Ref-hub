@@ -2,8 +2,8 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 import { Copy, FolderPlus, Link2, Plus } from 'lucide-react';
 import { Modal } from '../components/ui';
 import { clipToDraft } from '../lib/clip';
-import { fetchDoi } from '../lib/crossref';
-import { extractPdf, guessTitleFromHead, plausibleTitle, type PdfExtraction } from '../lib/pdf';
+import { fetchAbstractByTitle, fetchDoi } from '../lib/crossref';
+import { extractAbstractFromText, extractPdf, guessTitleFromHead, plausibleTitle, type PdfExtraction } from '../lib/pdf';
 import { authorsLine, detectLang, extractDoi, isUrl, parseAuthorName, uid } from '../lib/util';
 import { fetchWebMeta } from '../lib/webmeta';
 import type { ClipPayload, RefDraft, Reference } from '../types';
@@ -95,6 +95,17 @@ export function AdderProvider({ children, onOpen }: { children: ReactNode; onOpe
     [onOpen, toast],
   );
 
+  /** 建檔後若仍沒有摘要，背景以標題向 OpenAlex 補抓（標題完全相符才採用） */
+  const backfillAbstract = useCallback((ref: Reference) => {
+    if (ref.abstract) return;
+    void fetchAbstractByTitle(ref.title).then((res) => {
+      if (!res?.abstract) return;
+      const cur = libRef.current.references.find((x) => x.id === ref.id);
+      if (!cur || cur.abstract) return;
+      void libRef.current.updateReference(ref.id, { abstract: res.abstract, doi: cur.doi ?? res.doi });
+    });
+  }, []);
+
   const submitInput = useCallback(
     async (input: string, projectId: string | null) => {
       const s = input.trim();
@@ -126,7 +137,9 @@ export function AdderProvider({ children, onOpen }: { children: ReactNode; onOpe
         }
         done();
         if (await guard({ title: draft.title }, projectId)) return;
-        created(L.addReference(draft, projectId), projectId);
+        const ref = L.addReference(draft, projectId);
+        created(ref, projectId);
+        backfillAbstract(ref);
         return;
       }
 
@@ -136,6 +149,7 @@ export function AdderProvider({ children, onOpen }: { children: ReactNode; onOpe
         done();
         if (await guard(draft, projectId)) return;
         const ref = L.addReference(draft, projectId);
+        backfillAbstract(ref);
         if (complete) created(ref, projectId);
         else
           toast('此網站不允許跨站讀取，已先建立基本資料（可用瀏覽器小工具擷取完整資訊）', {
@@ -148,9 +162,10 @@ export function AdderProvider({ children, onOpen }: { children: ReactNode; onOpe
       const draft: RefDraft = { title: s, type: 'journal', language: detectLang(s) };
       if (await guard(draft, projectId)) return;
       const ref = L.addReference(draft, projectId);
+      backfillAbstract(ref);
       toast('已以此標題建立文獻，可再補齊書目資料', { action: { label: '編輯', run: () => onOpen(ref.id, projectId) } });
     },
-    [created, guard, onOpen, startPending, toast],
+    [backfillAbstract, created, guard, onOpen, startPending, toast],
   );
 
   const addPdfFiles = useCallback(
@@ -194,6 +209,8 @@ export function AdderProvider({ children, onOpen }: { children: ReactNode; onOpe
               : [],
           };
         }
+        // 線上來源都沒有摘要時，從 PDF 內文的「Abstract／摘要」段落擷取
+        if (!draft.abstract && ex) draft.abstract = extractAbstractFromText(ex.text) ?? undefined;
         done();
         const text = ex?.text ?? '';
         const existing = await guard(draft, projectId);
@@ -203,14 +220,16 @@ export function AdderProvider({ children, onOpen }: { children: ReactNode; onOpe
             await L.attachPdf(existing.id, file, file.name, text);
             toast('已將 PDF 附加到既有文獻', { kind: 'success' });
           }
+          if (!existing.abstract && draft.abstract) void L.updateReference(existing.id, { abstract: draft.abstract });
           continue;
         }
         const ref = L.addReference(draft, projectId);
         await L.attachPdf(ref.id, file, file.name, text);
         created(ref, projectId);
+        backfillAbstract(ref);
       }
     },
-    [created, guard, startPending, toast],
+    [backfillAbstract, created, guard, startPending, toast],
   );
 
   const addFromClip = useCallback(
@@ -222,7 +241,14 @@ export function AdderProvider({ children, onOpen }: { children: ReactNode; onOpe
         const done = startPending('補齊 DOI 書目資料', projectId);
         try {
           const d = await fetchDoi(draft.doi);
-          draft = { ...d, url: draft.url ?? d.url, accessDate: draft.accessDate, snapshotText: draft.snapshotText, siteName: draft.siteName };
+          draft = {
+            ...d,
+            url: draft.url ?? d.url,
+            accessDate: draft.accessDate,
+            snapshotText: draft.snapshotText,
+            siteName: draft.siteName,
+            abstract: d.abstract ?? draft.abstract,
+          };
         } catch {
           /* 用網頁 meta 即可 */
         } finally {
@@ -233,15 +259,17 @@ export function AdderProvider({ children, onOpen }: { children: ReactNode; onOpe
       if (existing) {
         if (existing.deletedAt) L.restore([existing.id]);
         if (projectId) L.copyToProject([existing.id], projectId);
-        if (!existing.snapshotText && draft.snapshotText) L.updateReference(existing.id, { snapshotText: draft.snapshotText });
+        if (!existing.snapshotText && draft.snapshotText) void L.updateReference(existing.id, { snapshotText: draft.snapshotText });
+        if (!existing.abstract && draft.abstract) void L.updateReference(existing.id, { abstract: draft.abstract });
         toast('這篇文獻已在庫中，已關聯至指定專案', { kind: 'success' });
         return { ref: existing, projectId };
       }
       const ref = L.addReference(draft, projectId);
+      backfillAbstract(ref);
       toast(`已從瀏覽器小工具存入：${ref.title}`, { kind: 'success' });
       return { ref, projectId };
     },
-    [startPending, toast],
+    [backfillAbstract, startPending, toast],
   );
 
   const api = useMemo<AdderApi>(() => ({ pending, submitInput, addPdfFiles, addFromClip }), [pending, submitInput, addPdfFiles, addFromClip]);

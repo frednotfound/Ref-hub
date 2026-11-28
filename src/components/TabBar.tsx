@@ -39,7 +39,7 @@ interface TabStripProps {
 export function TabStrip({ listLabel, listIcon, tabs, active, refs, onActivateList, onActivate, onClose }: TabStripProps) {
   const ListIcon = LIST_ICON[listIcon];
   return (
-    <nav className="flex min-w-0 flex-1 items-end gap-0.5 self-stretch overflow-x-auto" aria-label="分頁" role="tablist">
+    <nav className="tab-scroller" aria-label="分頁" role="tablist">
       <button role="tab" aria-selected={active === null} className={cx('tab', active === null && 'tab-active')} onClick={onActivateList} title={listLabel}>
         <ListIcon size={14} className="shrink-0" />
         <span className="truncate">{listLabel}</span>

@@ -71,18 +71,23 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       const remote = await drive.downloadLibrary(token);
       const local = libRef.current.exportFile();
       const merged = mergeLibraries(
-        { projects: local.projects, references: local.references, purged: local.purged ?? [] },
+        { projects: local.projects, references: local.references, purged: local.purged ?? [], tagColors: local.tagColors },
         remote?.data ?? null,
       );
       const mergedSig = libSig(merged);
-      if (mergedSig !== libSig(local)) await libRef.current.applyMerged(merged);
+      const colorsChanged = merged.tagColors.updatedAt !== (local.tagColors?.updatedAt ?? '');
+      if (mergedSig !== libSig(local) || colorsChanged) await libRef.current.applyMerged(merged);
       else settings.setPurged(merged.purged);
 
-      const remoteSame = remote?.data && libSig(remote.data) === mergedSig && tombSig(remote.data.purged) === tombSig(merged.purged);
+      const remoteSame =
+        remote?.data &&
+        libSig(remote.data) === mergedSig &&
+        tombSig(remote.data.purged) === tombSig(merged.purged) &&
+        (remote.data.tagColors?.updatedAt ?? '') === merged.tagColors.updatedAt;
       if (!remoteSame) {
         fileId.current = await drive.uploadLibrary(
           token,
-          toLibraryFile(merged.projects, merged.references, merged.purged),
+          toLibraryFile(merged.projects, merged.references, merged.purged, merged.tagColors),
           remote?.fileId ?? fileId.current,
         );
       }

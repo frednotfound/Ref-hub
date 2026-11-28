@@ -317,16 +317,25 @@ function Shell() {
                   </div>
                 }
               >
-                <ReaderView key={activeTabState.refId} tab={activeTabState} isMobile={false} onTabState={(p) => updateTab(activeTabState.refId, p)} />
+                <ReaderView
+                  key={activeTabState.refId}
+                  tab={activeTabState}
+                  isMobile={false}
+                  onTabState={(p) => updateTab(activeTabState.refId, p)}
+                  onSearch={(q) => {
+                    setQuery(q);
+                    setActiveTab(null);
+                  }}
+                />
               </Suspense>
             ) : view.kind === 'project' ? (
-              <ProjectView projectId={view.id} query={query} navigate={navigate} openRef={openRef} />
+              <ProjectView projectId={view.id} query={query} navigate={navigate} openRef={openRef} onSearch={setQuery} />
             ) : view.kind === 'all' ? (
-              <ProjectView projectId={null} query={query} navigate={navigate} openRef={openRef} />
+              <ProjectView projectId={null} query={query} navigate={navigate} openRef={openRef} onSearch={setQuery} />
             ) : view.kind === 'trash' ? (
               <TrashView navigate={navigate} />
             ) : query.trim() ? (
-              <GlobalResults query={query} openRef={openRef} />
+              <GlobalResults query={query} openRef={openRef} onSearch={setQuery} />
             ) : (
               <Lobby navigate={navigate} />
             )}
@@ -353,7 +362,7 @@ function Shell() {
 
 /* -------------------------------------------------------------------------- */
 
-function GlobalResults({ query, openRef }: { query: string; openRef: (id: string, pid: string | null) => void }) {
+function GlobalResults({ query, openRef, onSearch }: { query: string; openRef: (id: string, pid: string | null) => void; onSearch: (q: string) => void }) {
   const lib = useLibrary();
   const search = useSearch(lib.active, query);
   const list = search ? lib.active.filter((r) => search.ids.has(r.id)) : [];
@@ -371,6 +380,7 @@ function GlobalResults({ query, openRef }: { query: string; openRef: (id: string
           projectNames={r.projectIds.map(projectName).filter(Boolean)}
           onOpen={() => openRef(r.id, r.projectIds[0] ?? null)}
           onStatus={(s) => lib.updateReference(r.id, { status: s })}
+          onTagClick={(t) => onSearch(`#${t}`)}
         />
       ))}
       {!list.length && <EmptyState icon={<Search size={20} />} title="沒有符合的文獻" />}

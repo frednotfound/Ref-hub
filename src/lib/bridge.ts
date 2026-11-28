@@ -88,12 +88,14 @@ export function openInPdfEditor(docId: string, name: string, blobPromise: Promis
 export type EditedHandler = (docId: string, blob: Blob) => void | Promise<void>;
 
 export function startBridgeListener(onEdited: EditedHandler): () => void {
-  const seen = new Set<string>();
+  // PDF-editor 會同時透過 postMessage、BroadcastChannel、IndexedDB 三個管道回傳同一份檔案：
+  // 同一文獻、相同大小的檔案在 15 秒內只處理一次
+  const recent = new Map<string, { size: number; at: number }>();
 
-  const deliver = async (docId: string, blob: Blob, stamp: string | number = Date.now()) => {
-    const key = `${docId}:${stamp}:${blob.size}`;
-    if (seen.has(key)) return;
-    seen.add(key);
+  const deliver = async (docId: string, blob: Blob) => {
+    const prev = recent.get(docId);
+    if (prev && prev.size === blob.size && Date.now() - prev.at < 15_000) return;
+    recent.set(docId, { size: blob.size, at: Date.now() });
     await onEdited(docId, blob);
     try {
       const db = await openBridge();
@@ -110,7 +112,7 @@ export function startBridgeListener(onEdited: EditedHandler): () => void {
       for (const k of keys) {
         const rec = (await db.get(STORE, k)) as ExchangeRecord | undefined;
         if (rec && rec.blob instanceof Blob && (rec.status === 'edited' || rec.origin === 'pdf-editor')) {
-          await deliver(rec.docId ?? k, rec.blob, rec.updatedAt);
+          await deliver(rec.docId ?? k, rec.blob);
         }
       }
     } catch {

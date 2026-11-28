@@ -1,5 +1,5 @@
 import type { Author, RefDraft, RefType } from '../types';
-import { detectLang, normalizeDoi, stripTags } from './util';
+import { detectLang, normalizeDoi, normalizeTitle, stripTags } from './util';
 
 /** Crossref / CSL-JSON 共用欄位（Crossref 部分欄位為陣列） */
 interface CslLike {
@@ -102,18 +102,91 @@ async function fetchJson<T>(url: string, init: RequestInit = {}, timeoutMs = 120
  */
 export async function fetchDoi(rawDoi: string): Promise<RefDraft> {
   const doi = normalizeDoi(rawDoi);
+  let draft: RefDraft;
   try {
     const data = await fetchJson<{ message: CslLike }>(`https://api.crossref.org/works/${encodeURIComponent(doi)}`);
-    return { ...cslToDraft(data.message), doi };
+    draft = { ...cslToDraft(data.message), doi };
   } catch (crossrefError) {
     try {
       const csl = await fetchJson<CslLike>(`https://doi.org/${encodeURI(doi)}`, {
         headers: { Accept: 'application/vnd.citationstyles.csl+json' },
       });
-      return { ...cslToDraft(csl), doi };
+      draft = { ...cslToDraft(csl), doi };
     } catch {
       throw crossrefError instanceof Error ? crossrefError : new Error('DOI 查詢失敗');
     }
+  }
+  // Crossref 常沒有摘要：再向 OpenAlex／Europe PMC 補抓（失敗不影響建檔）
+  if (!draft.abstract) draft.abstract = (await fetchAbstractByDoi(doi)) ?? undefined;
+  return draft;
+}
+
+/* ------------------------------ 摘要補抓 ------------------------------ */
+
+const cleanAbstract = (s: string) =>
+  stripTags(s)
+    .replace(/^\s*(abstract|summary|摘\s*要)\s*[:：.\-—]?\s*/i, '')
+    .trim();
+
+/** OpenAlex 以倒排索引儲存摘要，需還原成文字 */
+function fromInvertedIndex(index: Record<string, number[]>): string {
+  const words: string[] = [];
+  for (const [word, positions] of Object.entries(index)) for (const p of positions) words[p] = word;
+  return words.filter(Boolean).join(' ');
+}
+
+interface OpenAlexWork {
+  title?: string;
+  abstract_inverted_index?: Record<string, number[]> | null;
+}
+
+async function openAlexAbstract(doi: string): Promise<string | null> {
+  const w = await fetchJson<OpenAlexWork>(`https://api.openalex.org/works/doi:${encodeURIComponent(doi)}`, {}, 8000);
+  return w.abstract_inverted_index ? fromInvertedIndex(w.abstract_inverted_index) : null;
+}
+
+async function europePmcAbstract(doi: string): Promise<string | null> {
+  type Res = { resultList?: { result?: Array<{ abstractText?: string }> } };
+  const q = encodeURIComponent(`DOI:"${doi}"`);
+  const data = await fetchJson<Res>(
+    `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${q}&resultType=core&format=json&pageSize=1`,
+    {},
+    8000,
+  );
+  return data.resultList?.result?.[0]?.abstractText ?? null;
+}
+
+/** 依序嘗試 OpenAlex → Europe PMC，回傳第一個找到的摘要 */
+export async function fetchAbstractByDoi(rawDoi: string): Promise<string | null> {
+  const doi = normalizeDoi(rawDoi);
+  for (const source of [openAlexAbstract, europePmcAbstract]) {
+    try {
+      const text = await source(doi);
+      const clean = text ? cleanAbstract(text) : '';
+      if (clean.length >= 40) return clean;
+    } catch {
+      /* 換下一個來源 */
+    }
+  }
+  return null;
+}
+
+/** 沒有 DOI 時以標題搜尋 OpenAlex；標題必須完全相符才採用，避免抓錯 */
+export async function fetchAbstractByTitle(title: string): Promise<{ abstract: string; doi?: string } | null> {
+  if (title.trim().length < 12) return null;
+  type Res = { results?: Array<OpenAlexWork & { doi?: string | null }> };
+  try {
+    const data = await fetchJson<Res>(
+      `https://api.openalex.org/works?search=${encodeURIComponent(title)}&per-page=3&select=title,doi,abstract_inverted_index`,
+      {},
+      8000,
+    );
+    const target = normalizeTitle(title);
+    const hit = data.results?.find((w) => w.title && normalizeTitle(w.title) === target && w.abstract_inverted_index);
+    if (!hit?.abstract_inverted_index) return null;
+    return { abstract: cleanAbstract(fromInvertedIndex(hit.abstract_inverted_index)), doi: hit.doi ? normalizeDoi(hit.doi) : undefined };
+  } catch {
+    return null;
   }
 }
 

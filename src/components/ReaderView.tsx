@@ -78,10 +78,12 @@ interface Props {
   tab: ReaderTab;
   isMobile: boolean;
   onTabState: (patch: Partial<ReaderTab>) => void;
+  /** 點標籤時搜尋該標籤 */
+  onSearch?: (q: string) => void;
 }
 
 /** 左右分欄閱讀器：左 PDF／快照，右引用句、筆記與矩陣 */
-export default function ReaderView({ tab, isMobile, onTabState }: Props) {
+export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Props) {
   const lib = useLibrary();
   const toast = useToast();
   const r = lib.references.find((x) => x.id === tab.refId);
@@ -225,6 +227,7 @@ export default function ReaderView({ tab, isMobile, onTabState }: Props) {
     <SidePanel
       r={r}
       projectId={tab.projectId}
+      onTagClick={onSearch ? (t) => onSearch(`#${t}`) : undefined}
       onJump={(page) => {
         setJump({ page, nonce: Date.now() });
         if (isMobile) setMobilePane('doc');

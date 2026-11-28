@@ -3,9 +3,11 @@ import * as db from '../lib/db';
 import { mergeLibraries, toLibraryFile, type MergedLibrary } from '../lib/merge';
 import { extractPdf } from '../lib/pdf';
 import { createThumbnail, invalidateThumbnail } from '../lib/thumbnail';
+import { deleteAttachmentFile, getValidToken } from '../lib/drive';
+import { autoColor, cleanTag } from '../lib/tags';
 import { settings } from '../lib/settings';
 import { detectLang, normalizeDoi, normalizeTitle, nowIso, uid } from '../lib/util';
-import type { LibraryFile, PdfRecord, Project, RefDraft, Reference, Tombstone } from '../types';
+import type { LibraryFile, PdfRecord, Project, RefDraft, Reference, TagColor, TagColorMap, Tombstone } from '../types';
 import { useToast } from './toast';
 
 export interface LibraryApi {
@@ -22,6 +24,11 @@ export interface LibraryApi {
   pdfTexts: Map<string, string>;
   textsVersion: number;
   ensureTexts: () => void;
+
+  /** 所有標籤（依使用次數排序）與顏色 */
+  allTags: Array<{ name: string; count: number }>;
+  tagColorOf: (name: string) => TagColor;
+  setTagColor: (name: string, color: TagColor) => void;
 
   createProject: (name: string, description?: string) => Project;
   updateProject: (id: string, patch: Partial<Omit<Project, 'id' | 'createdAt'>>) => void;
@@ -102,6 +109,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [pdfIds, setPdfIds] = useState<Set<string>>(new Set());
   const [pdfVersions, setPdfVersions] = useState<Record<string, number>>({});
   const [textsVersion, setTextsVersion] = useState(0);
+  const [tagColors, setTagColorsState] = useState<TagColorMap>(() => settings.getTagColors());
+  const tagColorsRef = useRef(tagColors);
 
   const projectsRef = useRef<Project[]>([]);
   const refsRef = useRef<Reference[]>([]);
@@ -300,6 +309,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const purge = useCallback(
     async (ids: string[]) => {
       const set = new Set(ids);
+      // 一併刪除 Google Drive 上的附件（已登入時；失敗不影響本機刪除）
+      const files = refsRef.current.filter((r) => set.has(r.id)).flatMap((r) => r.attachments ?? []);
+      if (files.length && getValidToken()) files.forEach((f) => void deleteAttachmentFile(f.id).catch(() => undefined));
       commitRefs(refsRef.current.filter((r) => !set.has(r.id)));
       setPdfIds((prev) => new Set([...prev].filter((id) => !set.has(id))));
       ids.forEach((id) => {
@@ -382,9 +394,28 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   /* ---------- 匯入／匯出／同步 ---------- */
   const exportFile = useCallback(
-    () => toLibraryFile(projectsRef.current, refsRef.current, settings.getPurged()),
+    () => toLibraryFile(projectsRef.current, refsRef.current, settings.getPurged(), tagColorsRef.current),
     [],
   );
+
+  /* ---------- 標籤顏色 ---------- */
+  const commitTagColors = useCallback((next: TagColorMap, silent = false) => {
+    tagColorsRef.current = next;
+    setTagColorsState(next);
+    settings.setTagColors(next);
+    if (!silent) emit();
+  }, [emit]);
+
+  const setTagColor = useCallback(
+    (name: string, color: TagColor) => {
+      const tag = cleanTag(name);
+      if (!tag) return;
+      commitTagColors({ colors: { ...tagColorsRef.current.colors, [tag]: color }, updatedAt: nowIso() });
+    },
+    [commitTagColors],
+  );
+
+  const tagColorOf = useCallback((name: string) => tagColors.colors[name] ?? autoColor(name), [tagColors]);
 
   const applyMergedInternal = useCallback(
     async (m: MergedLibrary, silent: boolean) => {
@@ -397,6 +428,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const delP = [...oldP.keys()].filter((id) => !newPIds.has(id));
       const delR = [...oldR.keys()].filter((id) => !newRIds.has(id));
       settings.setPurged(m.purged);
+      if (m.tagColors.updatedAt !== tagColorsRef.current.updatedAt) commitTagColors(m.tagColors, silent);
       commitProjects(m.projects, silent);
       commitRefs(m.references, silent);
       if (delR.length) {
@@ -405,7 +437,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       }
       await Promise.all([db.putProjects(putP), db.putReferences(putR), db.deleteProjects(delP), db.deleteReferences(delR)]);
     },
-    [commitProjects, commitRefs],
+    [commitProjects, commitRefs, commitTagColors],
   );
 
   const applyMerged = useCallback((m: MergedLibrary) => applyMergedInternal(m, true), [applyMergedInternal]);
@@ -414,8 +446,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     async (file: LibraryFile, mode: 'merge' | 'overwrite') => {
       if (mode === 'merge') {
         const merged = mergeLibraries(
-          { projects: projectsRef.current, references: refsRef.current, purged: settings.getPurged() },
-          { projects: file.projects, references: file.references, purged: [] },
+          { projects: projectsRef.current, references: refsRef.current, purged: settings.getPurged(), tagColors: tagColorsRef.current },
+          { projects: file.projects, references: file.references, purged: [], tagColors: file.tagColors },
         );
         await applyMergedInternal(merged, false);
         return;
@@ -432,12 +464,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const projectsNext = file.projects.map((p) => ({ ...p, updatedAt: at }));
       const refsNext = file.references.map((r) => ({ ...r, updatedAt: at }));
       settings.setPurged(purged);
+      if (file.tagColors) commitTagColors({ colors: file.tagColors.colors, updatedAt: at }, true);
       await db.replaceLibrary(projectsNext, refsNext);
       commitProjects(projectsNext);
       commitRefs(refsNext);
       setPdfIds((prev) => new Set([...prev].filter((id) => keepR.has(id))));
     },
-    [applyMergedInternal, commitProjects, commitRefs],
+    [applyMergedInternal, commitProjects, commitRefs, commitTagColors],
   );
 
   const subscribe = useCallback((fn: () => void) => {
@@ -448,6 +481,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const active = useMemo(() => references.filter((r) => !r.deletedAt), [references]);
+  const allTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    active.forEach((r) => r.tags.forEach((t) => counts.set(t, (counts.get(t) ?? 0) + 1)));
+    return [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-Hant'));
+  }, [active]);
 
   const api = useMemo<LibraryApi>(
     () => ({
@@ -460,6 +498,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       pdfTexts: textsRef.current,
       textsVersion,
       ensureTexts,
+      allTags,
+      tagColorOf,
+      setTagColor,
       createProject,
       updateProject,
       deleteProject,
@@ -482,7 +523,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       subscribe,
     }),
     [
-      ready, projects, references, active, pdfIds, pdfVersions, textsVersion, ensureTexts, createProject, updateProject,
+      ready, projects, references, active, pdfIds, pdfVersions, textsVersion, ensureTexts, allTags, tagColorOf, setTagColor, createProject, updateProject,
       deleteProject, addReference, updateReference, updateReferences, copyToProject, moveToProject, removeFromProject,
       trash, restore, purge, attachPdf, removePdf, getPdf, findDuplicate, exportFile, importLibrary, applyMerged, subscribe,
     ],

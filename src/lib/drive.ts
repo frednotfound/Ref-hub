@@ -2,7 +2,7 @@
  * Google Drive appDataFolder 同步（Google Identity Services 純前端 OAuth2）。
  * 只同步 projects 與 references（library.json），不同步 PDF。
  */
-import type { LibraryFile } from '../types';
+import type { Attachment, LibraryFile } from '../types';
 import { settings } from './settings';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
@@ -172,4 +172,78 @@ export async function uploadLibrary(token: string, lib: LibraryFile, fileId?: st
   });
   const json = (await res.json()) as { id: string };
   return json.id;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  附件：存在使用者 Google Drive 的 appDataFolder（與同步共用同一個權限）        */
+/* -------------------------------------------------------------------------- */
+
+export const ATTACHMENT_LIMIT = 100 * 1024 * 1024;
+const SIMPLE_LIMIT = 5 * 1024 * 1024;
+
+function requireToken(): string {
+  const token = getValidToken();
+  if (!token) throw new AuthError('請先登入 Google 帳號');
+  return token;
+}
+
+/** 上傳附件；檔名加上文獻 id 前綴，避免與 library.json 撞名 */
+export async function uploadAttachment(file: File, refId: string): Promise<Attachment> {
+  if (file.size > ATTACHMENT_LIMIT) throw new Error('單一附件上限 100 MB');
+  const token = requireToken();
+  const mimeType = file.type || 'application/octet-stream';
+  const metadata = {
+    name: `att-${refId}-${file.name}`,
+    parents: ['appDataFolder'],
+    mimeType,
+    appProperties: { litlibRef: refId, litlibName: file.name.slice(0, 100) },
+  };
+  type Created = { id: string; size?: string };
+  let created: Created;
+  if (file.size <= SIMPLE_LIMIT) {
+    const boundary = `litlib${Math.random().toString(36).slice(2)}`;
+    const body = new Blob([
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`,
+      file,
+      `\r\n--${boundary}--`,
+    ]);
+    const res = await driveFetch(token, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,size', {
+      method: 'POST',
+      headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+      body,
+    });
+    created = (await res.json()) as Created;
+  } else {
+    // 大檔案：可續傳上傳（先取得上傳網址，再送出檔案）
+    const init = await driveFetch(token, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,size', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mimeType },
+      body: JSON.stringify(metadata),
+    });
+    const location = init.headers.get('Location');
+    if (!location) throw new Error('瀏覽器無法取得大型檔案的上傳網址，請改傳 5 MB 以下的檔案');
+    const res = await fetch(location, { method: 'PUT', headers: { 'Content-Type': mimeType }, body: file });
+    if (!res.ok) throw new Error(`上傳失敗（${res.status}）`);
+    created = (await res.json()) as Created;
+  }
+  return { id: created.id, name: file.name, size: file.size, mimeType, uploadedAt: new Date().toISOString() };
+}
+
+export async function downloadAttachment(fileId: string): Promise<Blob> {
+  const token = requireToken();
+  const res = await driveFetch(token, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`);
+  return res.blob();
+}
+
+export async function deleteAttachmentFile(fileId: string): Promise<void> {
+  const token = requireToken();
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  // 404：雲端已經沒有這個檔案，視為刪除成功
+  if (!res.ok && res.status !== 404) {
+    if (res.status === 401 || res.status === 403) throw new AuthError('Google 授權已過期，請重新登入');
+    throw new Error(`刪除失敗（${res.status}）`);
+  }
 }

@@ -168,7 +168,7 @@ export function InlineEditableText({
       role="button"
       tabIndex={0}
       aria-label={ariaLabel ? `編輯${ariaLabel}` : undefined}
-      className={cx(shared, 'cursor-text transition-colors hover:bg-black/5 dark:hover:bg-white/10', empty && 'text-faint')}
+      className={cx(shared, 'cursor-text transition-colors hover:bg-black/5 dark:hover:bg-white/10')}
       onClick={start}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -177,7 +177,8 @@ export function InlineEditableText({
         }
       }}
     >
-      {empty ? placeholder : display ?? value}
+      {/* 佔位文字用獨立的 span 上色，避免被外部傳入的文字顏色蓋掉 */}
+      {empty ? <span className="text-faint">{placeholder}</span> : display ?? value}
     </div>
   );
 }

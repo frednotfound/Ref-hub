@@ -7,6 +7,7 @@ import { authorsLine, cx } from '../lib/util';
 import { useToast } from '../store/toast';
 import type { ReadStatus, RefType, Reference } from '../types';
 import { Hl, STATUS_ORDER, StatusPill } from './ui';
+import { TagChip } from './TagPicker';
 
 export const TYPE_ICON: Record<RefType, typeof Newspaper> = {
   journal: Newspaper,
@@ -32,13 +33,16 @@ interface Props {
   onOpen: () => void;
   onStatus: (s: ReadStatus) => void;
   onDelete?: () => void;
+  /** 點標籤時（搜尋該標籤） */
+  onTagClick?: (tag: string) => void;
 }
 
 /** 點到卡片內的按鈕、連結、勾選框時不觸發卡片本身的點擊 */
 const isInteractive = (target: EventTarget | null) =>
   target instanceof Element && Boolean(target.closest('button, a, input, textarea, select, label'));
 
-function ReferenceCardBase({ r, terms, snippet, selected, active, hasLocalPdf, projectNames, onToggleSelect, onPreview, onOpen, onStatus, onDelete }: Props) {
+function ReferenceCardBase({ r, terms, snippet, selected, active, hasLocalPdf, projectNames, onToggleSelect, onPreview, onOpen, onStatus, onDelete, onTagClick }: Props) {
+  const termSet = terms.map((t) => t.replace(/^[#＃]/, '').toLowerCase()).filter(Boolean);
   const toast = useToast();
   const Icon = TYPE_ICON[r.type];
   const link = linkOf(r);
@@ -116,9 +120,13 @@ function ReferenceCardBase({ r, terms, snippet, selected, active, hasLocalPdf, p
             </span>
           )}
           {r.tags.map((t) => (
-            <span key={t} className="tag">
-              #<Hl text={t} terms={terms} />
-            </span>
+            <TagChip
+              key={t}
+              name={t}
+              size="xs"
+              highlighted={termSet.some((q) => t.toLowerCase().includes(q))}
+              onClick={onTagClick ? () => onTagClick(t) : undefined}
+            />
           ))}
           {projectNames && projectNames.length > 0 && (
             <span className="truncate text-[11px] text-stone-400">{projectNames.join('、')}</span>

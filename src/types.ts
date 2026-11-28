@@ -15,6 +15,24 @@ export interface Quote {
   createdAt: string;
 }
 
+/** 存在使用者 Google Drive 應用程式資料夾的附件（只存中繼資料，檔案本身在雲端） */
+export interface Attachment {
+  /** Google Drive 檔案 id */
+  id: string;
+  name: string;
+  size: number;
+  mimeType: string;
+  uploadedAt: string;
+}
+
+export type TagColor = 'slate' | 'blue' | 'teal' | 'green' | 'amber' | 'orange' | 'red' | 'pink' | 'purple';
+
+/** 標籤顏色表（跨裝置同步；updatedAt 用來決定哪一邊較新） */
+export interface TagColorMap {
+  colors: Record<string, TagColor>;
+  updatedAt: string;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -56,6 +74,8 @@ export interface Reference {
   matrix: Record<string, string>;
   notes: string;
   snapshotText?: string;
+  /** Google Drive 附件 */
+  attachments?: Attachment[];
   hasPdf: boolean;
   deletedAt: string | null;
   createdAt: string;
@@ -94,6 +114,7 @@ export interface LibraryFile {
   projects: Project[];
   references: Reference[];
   purged?: Tombstone[];
+  tagColors?: TagColorMap;
 }
 
 /** 新增文獻時的草稿（由 DOI／網址／PDF／小工具解析而來） */
@@ -138,6 +159,7 @@ export interface ClipPayload {
   publisher?: string;
   lang?: string;
   text?: string;
+  abstract?: string;
   project?: string;
 }
 
