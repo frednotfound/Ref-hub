@@ -1,8 +1,8 @@
 /**
  * 與同源工具 PDF-editor 的雙向橋接。
  *
- * 主要方式：LitLib 與 PDF-editor 同在 https://frednotfound.github.io 之下（同源），
- * 由 LitLib 開啟的視窗可以直接操作：呼叫 PDF-editor 的 addFiles() 帶入檔案、
+ * 主要方式：Ref-Desk 與 PDF-editor 同在 https://frednotfound.github.io 之下（同源），
+ * 由 Ref-Desk 開啟的視窗可以直接操作：呼叫 PDF-editor 的 addFiles() 帶入檔案、
  * 接管 saveBlob() 把匯出的 PDF 接回來。PDF-editor 不需要任何修改。
  *
  * 以下為備援方式（PDF-editor 端安裝 pdf-editor-addon/litlib-bridge.js 時使用）：
@@ -126,9 +126,14 @@ function mountBanner(win: EditorWindow, name: string) {
   style.textContent = '.toasts{bottom:calc(64px + env(safe-area-inset-bottom)) !important}';
   doc.head.appendChild(style);
   const brand = doc.createElement('b');
-  brand.textContent = '📚 LitLib';
+  brand.textContent = '📚 Ref-Desk';
+  // 檔名獨立顯示（太長時截斷），操作說明放在後面且允許換行，確保一定看得到
+  const file = doc.createElement('span');
+  file.textContent = `「${name}」`;
+  file.title = name;
+  file.style.cssText = 'flex:none;max-width:28%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.7';
   const msg = doc.createElement('span');
-  msg.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+  msg.style.cssText = 'flex:1;min-width:0;font-weight:500';
   const label = doc.createElement('label');
   label.style.cssText = 'display:flex;align-items:center;gap:4px;cursor:pointer;opacity:.85;white-space:nowrap';
   const check = doc.createElement('input');
@@ -136,15 +141,15 @@ function mountBanner(win: EditorWindow, name: string) {
   check.style.margin = '0';
   label.append(check, doc.createTextNode(' 同時下載到電腦'));
   const close = doc.createElement('button');
-  close.textContent = '回到 LitLib';
+  close.textContent = '回到 Ref-Desk';
   close.style.cssText = 'border:0;border-radius:6px;padding:5px 10px;background:#fff;color:#0f172a;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap';
-  bar.append(brand, msg, label, close);
+  bar.append(brand, file, msg, label, close);
   doc.body.appendChild(bar);
   const setMsg = (text: string) => {
     msg.textContent = text;
     msg.title = text;
   };
-  setMsg(`正在載入「${name}」…`);
+  setMsg('正在載入 PDF…');
   return { setMsg, alsoDownload: () => check.checked, closeButton: close };
 }
 
@@ -156,7 +161,7 @@ async function driveEditor(win: EditorWindow, docId: string, name: string, blob:
 
   const banner = mountBanner(win, name);
 
-  // 接管匯出：PDF 直接傳回 LitLib，其他格式（ZIP、圖片）維持原本的下載
+  // 接管匯出：PDF 直接傳回 Ref-Desk，其他格式（ZIP、圖片）維持原本的下載
   win.saveBlob = (out: Blob, outName: string) => {
     const isPdf = /\.pdf$/i.test(outName) || /pdf/i.test(out.type);
     if (!isPdf) {
@@ -164,15 +169,15 @@ async function driveEditor(win: EditorWindow, docId: string, name: string, blob:
       return;
     }
     if (banner.alsoDownload()) originalSave(out, outName);
-    const copy = new Blob([out], { type: 'application/pdf' }); // 轉成 LitLib 視窗的 Blob
-    banner.setMsg('正在傳回 LitLib…');
+    const copy = new Blob([out], { type: 'application/pdf' }); // 轉成 Ref-Desk 視窗的 Blob
+    banner.setMsg('正在儲存至 Ref-Desk…');
     const deliver = activeDeliver;
     if (!deliver) {
-      banner.setMsg('LitLib 分頁已關閉，請勾選「同時下載到電腦」後再匯出一次。');
+      banner.setMsg('Ref-Desk 分頁已關閉，請勾選「同時下載到電腦」後再匯出一次。');
       return;
     }
     void deliver(docId, copy).then(
-      () => banner.setMsg(`✓ 已傳回 LitLib（${Math.round(copy.size / 1024).toLocaleString()} KB）。可繼續編輯再匯出，或按右側按鈕回到 LitLib。`),
+      () => banner.setMsg(`✓ 已儲存至 Ref-Desk（${Math.round(copy.size / 1024).toLocaleString()} KB）。可繼續編輯，再按一次「匯出 PDF」會更新。`),
       () => banner.setMsg('傳回失敗，請勾選「同時下載到電腦」後再匯出一次。'),
     );
   };
@@ -190,7 +195,7 @@ async function driveEditor(win: EditorWindow, docId: string, name: string, blob:
 
   try {
     await addFiles([new win.File([blob], name, { type: 'application/pdf' })]);
-    banner.setMsg(`已載入「${name}」。編輯完成後按 PDF-editor 的匯出／下載，結果會自動傳回 LitLib。`);
+    banner.setMsg('💡 編輯完成後，按右上角「匯出 PDF」→「匯出」，即可儲存至 Ref-Desk');
     return true;
   } catch (err) {
     banner.setMsg('載入失敗，請手動加入檔案。');

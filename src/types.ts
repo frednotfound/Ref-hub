@@ -25,6 +25,15 @@ export interface Attachment {
   uploadedAt: string;
 }
 
+/** 存在 Google Drive 的 PDF 副本（只同步中繼資料；檔案在需要時才下載） */
+export interface CloudPdf {
+  fileId: string;
+  thumbId?: string;
+  size: number;
+  /** 對應 Reference.pdfUpdatedAt：雲端副本是哪個版本 */
+  updatedAt: string;
+}
+
 export type TagColor = 'slate' | 'blue' | 'teal' | 'green' | 'amber' | 'orange' | 'red' | 'pink' | 'purple';
 
 /** 標籤顏色表（跨裝置同步；updatedAt 用來決定哪一邊較新） */
@@ -76,6 +85,10 @@ export interface Reference {
   snapshotText?: string;
   /** Google Drive 附件 */
   attachments?: Attachment[];
+  /** 本機 PDF 的版本時間（匯入或經 PDF-editor 修改時更新） */
+  pdfUpdatedAt?: string;
+  /** Google Drive 上的 PDF 副本 */
+  cloudPdf?: CloudPdf;
   hasPdf: boolean;
   deletedAt: string | null;
   createdAt: string;

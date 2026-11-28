@@ -1,5 +1,5 @@
 {
-  "name": "litlib",
+  "name": "ref-desk",
   "private": true,
   "version": "1.0.0",
   "description": "輕量級個人書目與文獻管理網頁（純前端、Local-First、可部署於 GitHub Pages）",

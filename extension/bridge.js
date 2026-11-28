@@ -1,5 +1,5 @@
 /*
- * 內容腳本：只在 LitLib 網站上運作（以 <meta name="litlib-app"> 判斷）。
+ * 內容腳本：只在 Ref-Desk 網站上運作（以 <meta name="litlib-app"> 判斷）。
  * 1. 告訴網站「小工具已安裝」（data-litlib-extension 屬性 + postMessage）
  * 2. 記下網站網址，讓 popup 知道要把資料送去哪裡
  * 3. 接收網站送來的專案清單，讓 popup 可以選擇要存入哪個專案

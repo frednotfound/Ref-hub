@@ -108,8 +108,10 @@ export function AdderProvider({ children, onOpen }: { children: ReactNode; onOpe
 
   const submitInput = useCallback(
     async (input: string, projectId: string | null) => {
-      const s = input.trim();
+      let s = input.trim();
       if (!s) return;
+      // 直接貼 PMCID（例如 PMC3546345）時，視為 PMC 文章網址
+      if (/^pmc\d{4,}$/i.test(s)) s = `https://pmc.ncbi.nlm.nih.gov/articles/${s.toUpperCase()}/`;
       const L = libRef.current;
       const doi = extractDoi(s);
       const doiLike = doi && (!isUrl(s) || /doi\.org\//i.test(s));

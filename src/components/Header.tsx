@@ -60,10 +60,11 @@ export const Header = forwardRef<HTMLInputElement, Props>(function Header(
     <header className="z-30 shrink-0 border-b border-line bg-chrome">
       {/* 第一列：Logo、上一步／下一步、分頁、搜尋、工具 */}
       <div className="tab-row flex h-11 items-stretch gap-2 pr-3 pl-3">
-        <button className="flex shrink-0 items-center" onClick={onHome} title="LitLib 專案庫" aria-label="回到專案庫">
+        <button className="flex shrink-0 items-center gap-2 rounded-md pr-1.5" onClick={onHome} title="Ref-Desk 專案庫" aria-label="Ref-Desk，回到專案庫">
           <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-white">
             <BookOpen size={15} />
           </span>
+          <span className="text-[15px] font-semibold tracking-tight text-ink">Ref-Desk</span>
         </button>
         <div className="flex items-center">{nav}</div>
         {tabs}

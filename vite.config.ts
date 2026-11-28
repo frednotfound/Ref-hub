@@ -7,8 +7,8 @@ import tailwindcss from '@tailwindcss/vite';
 /* -------------------------------------------------------------------------- */
 
 const PWA = {
-  name: 'LitLib 文獻庫',
-  shortName: 'LitLib',
+  name: 'Ref-Desk',
+  shortName: 'Ref-Desk',
   description: '輕量級個人書目與文獻管理（純前端、資料只存在你的裝置）',
   themeColor: '#334155',
   backgroundColor: '#f8fafc',
@@ -28,7 +28,7 @@ function hashString(input: string): string {
 }
 
 function serviceWorkerSource(version: string, precache: string[]): string {
-  return `/* LitLib service worker — generated at build time */
+  return `/* Ref-Desk service worker — generated at build time */
 const CACHE = 'litlib-${version}';
 const PRECACHE = ${JSON.stringify(precache)};
 

@@ -187,54 +187,83 @@ function requireToken(): string {
   return token;
 }
 
-/** 上傳附件；檔名加上文獻 id 前綴，避免與 library.json 撞名 */
-export async function uploadAttachment(file: File, refId: string): Promise<Attachment> {
-  if (file.size > ATTACHMENT_LIMIT) throw new Error('單一附件上限 100 MB');
+/** 在 appDataFolder 建立檔案：5 MB 以下用 multipart，較大的檔案用可續傳上傳 */
+async function createAppFile(blob: Blob, name: string, mimeType: string, appProperties: Record<string, string>): Promise<string> {
   const token = requireToken();
-  const mimeType = file.type || 'application/octet-stream';
-  const metadata = {
-    name: `att-${refId}-${file.name}`,
-    parents: ['appDataFolder'],
-    mimeType,
-    appProperties: { litlibRef: refId, litlibName: file.name.slice(0, 100) },
-  };
-  type Created = { id: string; size?: string };
-  let created: Created;
-  if (file.size <= SIMPLE_LIMIT) {
-    const boundary = `litlib${Math.random().toString(36).slice(2)}`;
-    const body = new Blob([
-      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`,
-      file,
-      `\r\n--${boundary}--`,
-    ]);
-    const res = await driveFetch(token, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,size', {
-      method: 'POST',
-      headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
-      body,
-    });
-    created = (await res.json()) as Created;
-  } else {
-    // 大檔案：可續傳上傳（先取得上傳網址，再送出檔案）
-    const init = await driveFetch(token, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,size', {
+  const metadata = { name, parents: ['appDataFolder'], mimeType, appProperties };
+  if (blob.size > SIMPLE_LIMIT) {
+    const init = await driveFetch(token, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mimeType },
       body: JSON.stringify(metadata),
     });
     const location = init.headers.get('Location');
-    if (!location) throw new Error('瀏覽器無法取得大型檔案的上傳網址，請改傳 5 MB 以下的檔案');
-    const res = await fetch(location, { method: 'PUT', headers: { 'Content-Type': mimeType }, body: file });
-    if (!res.ok) throw new Error(`上傳失敗（${res.status}）`);
-    created = (await res.json()) as Created;
+    if (location) {
+      const res = await fetch(location, { method: 'PUT', headers: { 'Content-Type': mimeType }, body: blob });
+      if (!res.ok) throw new Error(`上傳失敗（${res.status}）`);
+      return ((await res.json()) as { id: string }).id;
+    }
+    // 瀏覽器拿不到可續傳網址時，退回 multipart
   }
-  return { id: created.id, name: file.name, size: file.size, mimeType, uploadedAt: new Date().toISOString() };
+  const boundary = `refdesk${Math.random().toString(36).slice(2)}`;
+  const body = new Blob([
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`,
+    blob,
+    `\r\n--${boundary}--`,
+  ]);
+  const res = await driveFetch(token, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
+    method: 'POST',
+    headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+    body,
+  });
+  return ((await res.json()) as { id: string }).id;
 }
 
+/** 覆蓋既有檔案的內容（檔案 id 不變）；檔案已不存在時回傳 false */
+async function updateAppFile(fileId: string, blob: Blob, mimeType: string): Promise<boolean> {
+  const token = requireToken();
+  const res = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=media&fields=id`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': mimeType },
+    body: blob,
+  });
+  if (res.status === 404) return false;
+  if (res.status === 401 || res.status === 403) {
+    settings.setToken(null);
+    throw new AuthError('Google 授權已過期，請重新登入');
+  }
+  if (!res.ok) throw new Error(`上傳失敗（${res.status}）`);
+  return true;
+}
+
+/** 建立或覆蓋 appDataFolder 中的檔案，回傳檔案 id */
+export async function putAppFile(
+  blob: Blob,
+  name: string,
+  mimeType: string,
+  appProperties: Record<string, string>,
+  existingId?: string,
+): Promise<string> {
+  if (existingId && (await updateAppFile(existingId, blob, mimeType))) return existingId;
+  return createAppFile(blob, name, mimeType, appProperties);
+}
+
+/** 上傳附件；檔名加上文獻 id 前綴，避免與 library.json 撞名 */
+export async function uploadAttachment(file: File, refId: string): Promise<Attachment> {
+  if (file.size > ATTACHMENT_LIMIT) throw new Error('單一附件上限 100 MB');
+  const mimeType = file.type || 'application/octet-stream';
+  const id = await createAppFile(file, `att-${refId}-${file.name}`, mimeType, { litlibRef: refId, litlibName: file.name.slice(0, 100) });
+  return { id, name: file.name, size: file.size, mimeType, uploadedAt: new Date().toISOString() };
+}
+
+/** 下載 appDataFolder 中的檔案（附件、雲端 PDF、縮圖共用） */
 export async function downloadAttachment(fileId: string): Promise<Blob> {
   const token = requireToken();
   const res = await driveFetch(token, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`);
   return res.blob();
 }
 
+/** 刪除 appDataFolder 中的檔案（附件、雲端 PDF、縮圖共用） */
 export async function deleteAttachmentFile(fileId: string): Promise<void> {
   const token = requireToken();
   const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`, {

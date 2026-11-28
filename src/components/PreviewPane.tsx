@@ -11,6 +11,7 @@ import type { Author, Lang, Reference } from '../types';
 import { InlineEditableText } from './InlineEditableText';
 import { AbstractSection, Attachments, UrlField } from './InfoSections';
 import { TagPicker } from './TagPicker';
+import { CloudThumb } from './CloudThumb';
 import { TYPE_LABEL } from './ReferenceCard';
 import { StatusSegment } from './ui';
 
@@ -226,6 +227,12 @@ export function PreviewPane({ r, stats, onOpen, onTagClick }: Props) {
         {hasLocalPdf && (
           <div className="mb-5">
             <PdfThumbnail refId={r.id} version={lib.pdfVersions[r.id] ?? 0} onOpen={open} />
+          </div>
+        )}
+        {!hasLocalPdf && r.cloudPdf && (
+          <div className="mb-5">
+            <CloudThumb r={r} onClick={open} className="w-full max-h-[360px]" />
+            <p className="mt-1 text-xs text-muted">PDF 在雲端，開啟閱讀分頁即可下載到這台裝置</p>
           </div>
         )}
         {!hasLocalPdf && r.snapshotText && (

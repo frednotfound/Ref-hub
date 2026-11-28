@@ -1,5 +1,5 @@
 import type { RefDraft } from '../types';
-import { fetchDoi, pubmedToDoi } from './crossref';
+import { fetchDoi, ncbiIdFromUrl, ncbiToDoi } from './crossref';
 import { settings } from './settings';
 import { decodeEntities, detectLang, extractDoi, parseAuthorName, todayYmd, yearFrom, ymdFrom } from './util';
 
@@ -99,26 +99,27 @@ function parseHtml(html: string, url: string): RefDraft {
 export async function fetchWebMeta(url: string): Promise<WebMetaResult> {
   const u = new URL(url);
 
+  // PubMed Central／PubMed：先用 NIH ID 轉換取得 DOI，再走 Crossref；保留原始網址
+  const ncbi = ncbiIdFromUrl(url);
+  if (ncbi) {
+    const doi = await ncbiToDoi(ncbi.kind, ncbi.id);
+    if (doi) {
+      try {
+        const draft = await fetchDoi(doi);
+        return { draft: { ...draft, url, accessDate: todayYmd() }, complete: true };
+      } catch {
+        /* Crossref 失敗：往下嘗試讀網頁 */
+      }
+    }
+  }
+
   const doiInUrl = extractDoi(decodeURIComponent(u.pathname + u.search));
   if (doiInUrl) {
     try {
       const draft = await fetchDoi(doiInUrl);
-      return { draft: { ...draft, url: draft.url ?? url, accessDate: todayYmd() }, complete: true };
+      return { draft: { ...draft, url, accessDate: todayYmd() }, complete: true };
     } catch {
       /* 繼續嘗試讀網頁 */
-    }
-  }
-
-  const pm = /pubmed\.ncbi\.nlm\.nih\.gov\/(\d+)/.exec(url) ?? /ncbi\.nlm\.nih\.gov\/pubmed\/(\d+)/.exec(url);
-  if (pm) {
-    try {
-      const doi = await pubmedToDoi(pm[1]);
-      if (doi) {
-        const draft = await fetchDoi(doi);
-        return { draft: { ...draft, url, accessDate: todayYmd() }, complete: true };
-      }
-    } catch {
-      /* 繼續 */
     }
   }
 

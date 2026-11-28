@@ -1,4 +1,4 @@
-# LitLib 文獻庫
+# Ref-Desk
 
 輕量級個人書目與文獻管理網頁。純前端（React 18 + TypeScript + Vite + Tailwind CSS），部署在 GitHub Pages，**零後端、零 AI、資料只存在你的瀏覽器**。
 
@@ -19,7 +19,7 @@ litlib/
 ├─ extension/                     # Manifest V3 瀏覽器擴充功能
 │  ├─ manifest.json
 │  ├─ popup.html / popup.js       # 擷取目前分頁 → ?clip= 交給網站
-│  ├─ bridge.js                   # 在 LitLib 網站上回報「已安裝」並取得專案清單
+│  ├─ bridge.js                   # 在 Ref-Desk 網站上回報「已安裝」並取得專案清單
 │  └─ icons/
 ├─ public/                        # 圖示（PWA manifest 與 sw.js 由 vite.config.ts 於建置時產生）
 ├─ src/
@@ -75,20 +75,36 @@ npm run build      # 型別檢查 + 建置到 dist/
 
 ## PDF-editor 串接（不需修改 PDF-editor）
 
-LitLib 與 PDF-editor 同在 `https://frednotfound.github.io` 之下（同源），由 LitLib 開啟的分頁可以直接操作：
+Ref-Desk 與 PDF-editor 同在 `https://frednotfound.github.io` 之下（同源），由 Ref-Desk 開啟的分頁可以直接操作：
 
 - 按「裁切／編輯 PDF」→ 新分頁開啟 PDF-editor，並呼叫它的 `addFiles()` **自動帶入**這篇 PDF
-- 在 PDF-editor 按「匯出 PDF」→ LitLib 接管它的 `saveBlob()`，PDF **直接傳回 LitLib**（不會下載到電腦），閱讀器、縮圖、全文搜尋立即更新；ZIP、圖片等其他匯出維持原本的下載
-- PDF-editor 底部會多一條 LitLib 提示列：可勾選「同時下載到電腦」，或按「回到 LitLib」關閉分頁
+- 在 PDF-editor 按「匯出 PDF」→ Ref-Desk 接管它的 `saveBlob()`，PDF **直接傳回 Ref-Desk**（不會下載到電腦），閱讀器、縮圖、全文搜尋立即更新；ZIP、圖片等其他匯出維持原本的下載
+- PDF-editor 底部會多一條 Ref-Desk 提示列：可勾選「同時下載到電腦」，或按「回到 Ref-Desk」關閉分頁
 
-PDF-editor 若之後把 `addFiles` / `saveBlob` 改名，或改用自訂網域導致不同源，LitLib 會改走備援方式：
+PDF-editor 若之後把 `addFiles` / `saveBlob` 改名，或改用自訂網域導致不同源，Ref-Desk 會改走備援方式：
 在 PDF-editor 安裝 `pdf-editor-addon/litlib-bridge.js`（放在 `index.html` 旁，並在 `</body>` 前加 `<script src="./litlib-bridge.js"></script>`）。
+
+## PDF 雲端同步（選配，需登入 Google）
+
+在「儲存空間管理」開啟 **PDF 上傳雲端** 後，這台裝置的 PDF 與第 1 頁縮圖會在背景上傳到你 Google Drive 的應用程式資料夾。
+
+- 其他裝置（含手機）先顯示雲端縮圖，**點了才下載**完整 PDF，下載後存在本機
+- PDF-editor 修改過的 PDF 會覆蓋雲端同一個檔案；其他裝置開啟時會提示「雲端有較新版本」
+- 本機版本較舊時不會上傳，避免覆蓋雲端的新版本
+- 永久刪除文獻時一併刪除雲端 PDF；「移除這台裝置上的 PDF」只刪本機，雲端副本保留
+- 開關只控制「這台裝置要不要上傳」，任何登入同帳號的裝置都能下載
+
+## 網址解析
+
+- DOI、含 DOI 的出版社網址 → Crossref（摘要再由 OpenAlex／Europe PMC 補抓）
+- PubMed Central（`pmc.ncbi.nlm.nih.gov/articles/PMC…`）、PubMed（`pubmed.ncbi.nlm.nih.gov/…`）或直接貼 `PMC3546345`
+  → NIH PMC ID Converter 取得 DOI → Crossref；未收錄於 PMC 的文章改用 E-utilities。原始網址保留在「網址」欄位
 
 ## 附件與標籤
 
 - **附件**：登入 Google 後，可在文獻資訊欄上傳任何檔案（補充資料、圖表、投影片…，單檔 100 MB 以內）。
   檔案存在你自己 Google Drive 的應用程式資料夾（與同步使用同一個 `drive.appdata` 權限，不需重新設定），
-  在 Drive 網頁上看不到，但在任何登入同帳號的裝置都能從 LitLib 開啟或下載。永久刪除文獻時會一併刪除附件。
+  在 Drive 網頁上看不到，但在任何登入同帳號的裝置都能從 Ref-Desk 開啟或下載。永久刪除文獻時會一併刪除附件。
 - **標籤**：9 種低飽和顏色，顏色會跨裝置同步。搜尋 `#標籤名` 只找有該標籤的文獻；點卡片上的標籤也會直接搜尋。
 
 ## 瀏覽器擴充功能
@@ -97,7 +113,7 @@ PDF-editor 若之後把 `addFiles` / `saveBlob` 改名，或改用自訂網域�
 2. 開啟「開發人員模式」
 3. 「載入未封裝項目」→ 選擇 `extension` 資料夾
 
-先開啟一次 LitLib 網站，小工具就會記住網址並取得專案清單。之後在任何網頁按小工具圖示 → 選專案 → 存入。資料以 `deflate-raw` 壓縮並 base64url 編碼後放在 `?clip=` 參數，網站入庫後立即清除網址列參數。
+先開啟一次 Ref-Desk 網站，小工具就會記住網址並取得專案清單。之後在任何網頁按小工具圖示 → 選專案 → 存入。資料以 `deflate-raw` 壓縮並 base64url 編碼後放在 `?clip=` 參數，網站入庫後立即清除網址列參數。
 
 > 如果你的 GitHub Pages 使用自訂網域，請修改 `extension/manifest.json` 的 `matches` 與 `src/lib/bridge.ts` 的來源常數。
 

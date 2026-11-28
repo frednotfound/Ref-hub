@@ -8,6 +8,7 @@ function detect(s: string): { label: string; icon: typeof Link } | null {
   if (!v) return null;
   const doi = extractDoi(v);
   if (doi && (!isUrl(v) || /doi\.org\//i.test(v))) return { label: `DOI：${doi}`, icon: Link };
+  if (/^pmc\d{4,}$/i.test(v) || /ncbi\.nlm\.nih\.gov/i.test(v)) return { label: 'PubMed／PMC：自動轉成 DOI 查詢完整書目', icon: Link };
   if (isUrl(v)) return { label: '網址：自動擷取網站資訊', icon: Link };
   return { label: '以此文字為標題建立', icon: Type };
 }

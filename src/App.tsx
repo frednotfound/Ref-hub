@@ -18,6 +18,7 @@ import { cx, isTypingTarget } from './lib/util';
 import { AdderProvider, isPdfFile, useAdder } from './store/adder';
 import { LibraryProvider, useLibrary } from './store/library';
 import { SyncProvider } from './store/sync';
+import { CloudPdfProvider } from './store/cloudPdf';
 import { ToastProvider, useToast } from './store/toast';
 import { useSearch } from './useSearch';
 import type { ReaderTab, View } from './types';
@@ -35,7 +36,9 @@ export default function App() {
     <ToastProvider>
       <LibraryProvider>
         <SyncProvider>
-          <Shell />
+          <CloudPdfProvider>
+            <Shell />
+          </CloudPdfProvider>
         </SyncProvider>
       </LibraryProvider>
     </ToastProvider>
@@ -80,7 +83,7 @@ function Shell() {
 
   // 有新版本時提示（Service Worker）
   useEffect(() => {
-    registerServiceWorker((apply) => toast('LitLib 有新版本', { action: { label: '重新整理', run: apply }, duration: 0 }));
+    registerServiceWorker((apply) => toast('Ref-Desk 有新版本', { action: { label: '重新整理', run: apply }, duration: 0 }));
   }, [toast]);
 
   // 切換專案時清除搜尋

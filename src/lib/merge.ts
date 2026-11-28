@@ -70,7 +70,7 @@ export function toLibraryFile(projects: Project[], references: Reference[], purg
 export function sanitizeLibraryFile(raw: unknown): LibraryFile {
   const data = raw as Partial<LibraryFile>;
   if (!data || data.app !== 'litlib' || !Array.isArray(data.projects) || !Array.isArray(data.references)) {
-    throw new Error('這不是 LitLib 的備份檔');
+    throw new Error('這不是 Ref-Desk 的備份檔');
   }
   const references = data.references.map((r) => ({
     ...r,

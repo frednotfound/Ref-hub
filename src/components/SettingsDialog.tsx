@@ -211,7 +211,7 @@ export default function SettingsDialog({ onClose, onOpenStorage, onOpenExtension
           </button>
         </section>
 
-        <p className="text-xs text-muted">LitLib 不使用任何後端或 AI 服務；資料預設只存在這個瀏覽器的 IndexedDB。</p>
+        <p className="text-xs text-muted">Ref-Desk 不使用任何後端或 AI 服務；資料預設只存在這個瀏覽器的 IndexedDB。</p>
       </div>
     </Modal>
   );

@@ -1,4 +1,4 @@
-/* LitLib 文獻擷取小工具 popup（Manifest V3，無任何外部依賴） */
+/* Ref-Desk 文獻擷取小工具 popup（Manifest V3，無任何外部依賴） */
 const DEFAULT_SITE = 'https://frednotfound.github.io/litlib/';
 /** 網址長度上限：保守控制在 GitHub Pages 與瀏覽器都能接受的範圍 */
 const MAX_PARAM = 7000;
@@ -141,7 +141,7 @@ async function save() {
   btn.textContent = '傳送中…';
   try {
     let site = ($('siteUrl').value || DEFAULT_SITE).trim();
-    if (!/^https?:\/\//.test(site)) throw new Error('LitLib 網址格式不正確');
+    if (!/^https?:\/\//.test(site)) throw new Error('Ref-Desk 網址格式不正確');
     if (!site.endsWith('/') && !/\.html?$/.test(site)) site += '/';
     const project = $('project').value;
     const payload = {
@@ -171,7 +171,7 @@ async function save() {
   } catch (err) {
     showError(err && err.message ? err.message : String(err));
     btn.disabled = false;
-    btn.textContent = '存入 LitLib';
+    btn.textContent = '存入 Ref-Desk';
   }
 }
 

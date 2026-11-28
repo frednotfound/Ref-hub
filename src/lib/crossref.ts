@@ -199,3 +199,54 @@ export async function pubmedToDoi(pmid: string): Promise<string | null> {
   const ids = data.result?.[pmid]?.articleids ?? [];
   return ids.find((i) => i.idtype === 'doi')?.value ?? null;
 }
+
+/* ------------------------------ PubMed／PMC 網址 ------------------------------ */
+
+const NCBI_TOOL = 'refdesk';
+const NCBI_EMAIL = 'contact@example.com';
+
+/** 從 PMC 或 PubMed 網址萃取 ID：PMC3546345／23312281 */
+export function ncbiIdFromUrl(url: string): { kind: 'pmcid' | 'pmid'; id: string } | null {
+  const pmc = /(?:pmc\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov\/pmc)\/articles\/(PMC\d+)/i.exec(url) ?? /\b(PMC\d{4,})\b/i.exec(url);
+  if (pmc) return { kind: 'pmcid', id: pmc[1].toUpperCase() };
+  const pm = /pubmed\.ncbi\.nlm\.nih\.gov\/(\d+)/.exec(url) ?? /ncbi\.nlm\.nih\.gov\/pubmed\/(\d+)/.exec(url);
+  if (pm) return { kind: 'pmid', id: pm[1] };
+  return null;
+}
+
+/** NIH 官方 PMC ID Converter（只收錄在 PMC 的文章會有結果） */
+async function idconvToDoi(id: string): Promise<string | null> {
+  type Res = { records?: Array<{ doi?: string; status?: string }> };
+  const data = await fetchJson<Res>(
+    `https://pmc.ncbi.nlm.nih.gov/tools/idconv/api/v1/articles/?ids=${encodeURIComponent(id)}&format=json&tool=${NCBI_TOOL}&email=${encodeURIComponent(NCBI_EMAIL)}`,
+    {},
+    10000,
+  );
+  return data.records?.[0]?.doi ?? null;
+}
+
+/** E-utilities 備援：PubMed 或 PMC 的 esummary 都帶有 DOI */
+async function esummaryToDoi(kind: 'pmcid' | 'pmid', id: string): Promise<string | null> {
+  if (kind === 'pmid') return pubmedToDoi(id);
+  type Summary = { result?: Record<string, { articleids?: Array<{ idtype: string; value: string }> }> };
+  const num = id.replace(/^PMC/i, '');
+  const data = await fetchJson<Summary>(
+    `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pmc&retmode=json&id=${encodeURIComponent(num)}`,
+  );
+  return data.result?.[num]?.articleids?.find((i) => i.idtype === 'doi')?.value ?? null;
+}
+
+export async function ncbiToDoi(kind: 'pmcid' | 'pmid', id: string): Promise<string | null> {
+  try {
+    const doi = await idconvToDoi(id);
+    if (doi) return normalizeDoi(doi);
+  } catch {
+    /* 改用 E-utilities */
+  }
+  try {
+    const doi = await esummaryToDoi(kind, id);
+    return doi ? normalizeDoi(doi) : null;
+  } catch {
+    return null;
+  }
+}

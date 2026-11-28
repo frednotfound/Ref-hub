@@ -91,6 +91,18 @@ export async function deletePdf(id: string): Promise<void> {
   await Promise.all([tx.objectStore('pdfBlobs').delete(id), tx.objectStore('thumbs').delete(id), tx.done]);
 }
 
+/** 每筆縮圖的大小（儲存空間統計用） */
+export async function listThumbSizes(): Promise<Map<string, number>> {
+  const db = await getDb();
+  const out = new Map<string, number>();
+  let cursor = await db.transaction('thumbs').store.openCursor();
+  while (cursor) {
+    out.set(cursor.value.id, cursor.value.blob.size);
+    cursor = await cursor.continue();
+  }
+  return out;
+}
+
 export async function getThumb(id: string): Promise<ThumbRecord | undefined> {
   const db = await getDb();
   return db.get('thumbs', id);
@@ -110,6 +122,9 @@ export interface PdfMeta {
   id: string;
   size: number;
   name?: string;
+  updatedAt: string;
+  /** 萃取全文所佔的位元組（UTF-8 估算） */
+  textBytes: number;
 }
 
 /** 逐筆讀取 PDF 的大小與全文（不把 Blob 內容讀進記憶體） */
@@ -118,7 +133,14 @@ export async function listPdfMeta(): Promise<PdfMeta[]> {
   const out: PdfMeta[] = [];
   let cursor = await db.transaction('pdfBlobs').store.openCursor();
   while (cursor) {
-    out.push({ id: cursor.value.id, size: cursor.value.size, name: cursor.value.name });
+    const text = cursor.value.text ?? '';
+    out.push({
+      id: cursor.value.id,
+      size: cursor.value.size,
+      name: cursor.value.name,
+      updatedAt: cursor.value.updatedAt,
+      textBytes: text ? new Blob([text]).size : 0,
+    });
     cursor = await cursor.continue();
   }
   return out;

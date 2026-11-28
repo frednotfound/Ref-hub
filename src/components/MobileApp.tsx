@@ -1,15 +1,34 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronRight, ClipboardCopy, Cloud, ExternalLink, FileText, FolderOpen, Library, Monitor, NotebookPen, RefreshCw, Search, Settings, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronRight,
+  ClipboardCopy,
+  Cloud,
+  CloudDownload,
+  ExternalLink,
+  FileText,
+  FolderOpen,
+  Library,
+  Loader2,
+  Monitor,
+  NotebookPen,
+  RefreshCw,
+  Search,
+  Settings,
+  X,
+} from 'lucide-react';
 import { citeNarrative, citeParenthetical } from '../lib/apa';
 import { copyText } from '../lib/clipboard';
 import { linkOf } from '../lib/exporters';
-import { authorsLine, cx, nowIso, uid } from '../lib/util';
+import { authorsLine, cx, formatBytes, nowIso, uid } from '../lib/util';
+import { useCloudPdf } from '../store/cloudPdf';
 import { useLibrary } from '../store/library';
 import { useSync } from '../store/sync';
 import { useToast } from '../store/toast';
 import { useSearch } from '../useSearch';
 import type { Reference, View } from '../types';
 import { SidePanel } from './SidePanel';
+import { CloudThumb } from './CloudThumb';
 import { Hl, StatusPill } from './ui';
 
 const PdfViewer = lazy(() => import('./PdfViewer'));
@@ -39,8 +58,11 @@ function MobileRefRow({ r, terms, snippet, onOpen }: { r: Reference; terms: stri
 function MobileDetail({ r, onBack }: { r: Reference; onBack: () => void }) {
   const lib = useLibrary();
   const toast = useToast();
+  const cloud = useCloudPdf();
   const hasLocal = lib.pdfIds.has(r.id);
-  const hasDoc = hasLocal || Boolean(r.snapshotText);
+  const inCloud = !hasLocal && Boolean(r.cloudPdf);
+  const hasDoc = hasLocal || inCloud || Boolean(r.snapshotText);
+  const busy = cloud.downloading.has(r.id);
   const [pane, setPane] = useState<'notes' | 'doc'>('notes');
   const [blob, setBlob] = useState<Blob | null>(null);
   const [jump, setJump] = useState<{ page: number; nonce: number }>();
@@ -82,7 +104,7 @@ function MobileDetail({ r, onBack }: { r: Reference; onBack: () => void }) {
             <NotebookPen size={15} /> 筆記
           </button>
           <button className={cx('btn py-2', pane === 'doc' ? 'bg-brand-50 text-brand-700' : 'text-stone-500')} onClick={() => setPane('doc')}>
-            <FileText size={15} /> {hasLocal ? 'PDF' : '快照'}
+            <FileText size={15} /> {hasLocal || inCloud ? 'PDF' : '快照'}
           </button>
         </div>
       )}
@@ -94,7 +116,7 @@ function MobileDetail({ r, onBack }: { r: Reference; onBack: () => void }) {
             readOnly
             onJump={(page) => {
               setJump({ page, nonce: Date.now() });
-              if (hasLocal) setPane('doc');
+              if (hasLocal || inCloud) setPane('doc');
             }}
           />
         ) : hasLocal ? (
@@ -112,6 +134,16 @@ function MobileDetail({ r, onBack }: { r: Reference; onBack: () => void }) {
           ) : (
             <div className="p-8 text-center text-muted">載入中…</div>
           )
+        ) : inCloud && r.cloudPdf ? (
+          // 先看縮圖，點了才下載完整 PDF
+          <div className="flex h-full flex-col items-center justify-center gap-4 overflow-y-auto bg-stone-50 p-6 text-center">
+            <CloudThumb r={r} className="w-56" onClick={busy ? undefined : () => void cloud.downloadPdf(r)} />
+            <button className="btn-primary px-5 py-3 text-base" disabled={busy} onClick={() => void cloud.downloadPdf(r)}>
+              {busy ? <Loader2 size={18} className="animate-spin" /> : <CloudDownload size={18} />}
+              {busy ? '下載中…' : `載入 PDF（${formatBytes(r.cloudPdf.size)}）`}
+            </button>
+            <p className="text-xs text-muted">下載後會存在這支手機，下次打開不用再下載</p>
+          </div>
         ) : (
           <div className="h-full overflow-y-auto bg-stone-50 p-4">
             <article className="rounded-xl bg-surface p-5 font-serif text-[16px] leading-8 whitespace-pre-wrap">{r.snapshotText}</article>
@@ -163,7 +195,7 @@ export function MobileApp({ view, navigate, query, setQuery, onDesktop, onSettin
               <ArrowLeft size={20} />
             </button>
           ) : null}
-          <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{project ? project.name : view.kind === 'all' ? '全部文獻' : 'LitLib 文獻庫'}</h1>
+          <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{project ? project.name : view.kind === 'all' ? '全部文獻' : 'Ref-Desk'}</h1>
           {sync.enabled && (
             <button className="btn-icon h-10 w-10" aria-label="同步" onClick={() => void sync.syncNow()}>
               {sync.status === 'syncing' ? <RefreshCw size={18} className="animate-spin" /> : <Cloud size={18} className={sync.status === 'idle' ? 'text-brand-600' : 'text-amber-600'} />}

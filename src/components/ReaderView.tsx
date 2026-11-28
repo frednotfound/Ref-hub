@@ -1,15 +1,17 @@
 import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Download, ExternalLink, FileText, FileUp, Globe, Loader2, NotebookPen, Scissors, Trash2 } from 'lucide-react';
+import { CloudDownload, Download, ExternalLink, FileText, FileUp, Globe, Loader2, NotebookPen, RefreshCw, Scissors, Trash2 } from 'lucide-react';
 import { openInPdfEditor } from '../lib/bridge';
 import { linkOf } from '../lib/exporters';
 import { settings } from '../lib/settings';
-import { clamp, cx, downloadBlob, nowIso, safeFilename, uid } from '../lib/util';
+import { clamp, cx, downloadBlob, formatBytes, nowIso, safeFilename, uid } from '../lib/util';
 import { isPdfFile } from '../store/adder';
 import { useLibrary } from '../store/library';
+import { useCloudPdf } from '../store/cloudPdf';
 import { useToast } from '../store/toast';
 import type { ReaderTab, Reference } from '../types';
 import { QuoteButton, useSelectionPopup, type SelectionInfo } from './selection';
 import { SidePanel } from './SidePanel';
+import { CloudThumb } from './CloudThumb';
 
 const PdfViewer = lazy(() => import('./PdfViewer'));
 
@@ -41,13 +43,33 @@ function SnapshotViewer({ r, onQuote }: { r: Reference; onQuote: (s: SelectionIn
 
 function NoDocument({ r, onAttach }: { r: Reference; onAttach: (f: File) => void }) {
   const input = useRef<HTMLInputElement>(null);
+  const cloud = useCloudPdf();
   const link = linkOf(r);
+  const busy = cloud.downloading.has(r.id);
+
+  if (r.cloudPdf) {
+    const load = () => void cloud.downloadPdf(r);
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 bg-stone-100 p-8 text-center">
+        <CloudThumb r={r} onClick={busy ? undefined : load} />
+        <p className="font-medium">PDF 在雲端</p>
+        <p className="max-w-sm text-sm text-muted">點一下即可下載到這台裝置（{formatBytes(r.cloudPdf.size)}），之後開啟就不用再下載。</p>
+        <button className="btn-primary" disabled={busy} onClick={load}>
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <CloudDownload size={15} />}
+          {busy ? '下載中…' : '從雲端載入 PDF'}
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 bg-stone-100 p-8 text-center">
       <FileText size={32} className="text-stone-300" />
       <p className="font-medium">{r.hasPdf ? 'PDF 存放在另一台裝置' : '這篇文獻還沒有 PDF'}</p>
       <p className="max-w-sm text-sm text-muted">
-        {r.hasPdf ? '跨裝置同步只同步書目與筆記，PDF 不會上傳雲端。你也可以在這台裝置重新附加檔案。' : '附加 PDF 後即可在此閱讀、反白存成引用句，並進行全文搜尋。'}
+        {r.hasPdf
+          ? '那台裝置還沒把 PDF 上傳雲端（可在「儲存空間管理」開啟「PDF 上傳雲端」）。你也可以在這台裝置重新附加檔案。'
+          : '附加 PDF 後即可在此閱讀、反白存成引用句，並進行全文搜尋。'}
       </p>
       <div className="flex gap-2">
         <button className="btn-primary" onClick={() => input.current?.click()}>
@@ -91,6 +113,8 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
   const version = r ? lib.pdfVersions[r.id] ?? 0 : 0;
 
   const [blob, setBlob] = useState<Blob | null>(null);
+  const [localStamp, setLocalStamp] = useState<string | null>(null);
+  const cloud = useCloudPdf();
   const [loadingPdf, setLoadingPdf] = useState(false);
   const [ratio, setRatio] = useState(() => settings.getSplit());
   const [jump, setJump] = useState<{ page: number; nonce: number }>();
@@ -113,7 +137,9 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
     lib
       .getPdf(r.id)
       .then((rec) => {
-        if (alive) setBlob(rec?.blob ?? null);
+        if (!alive) return;
+        setBlob(rec?.blob ?? null);
+        setLocalStamp(rec?.updatedAt ?? null);
       })
       .catch(() => alive && setBlob(null))
       .finally(() => {
@@ -181,10 +207,22 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
             className="btn-icon h-7 w-7 hover:text-red-600"
             title="移除這台裝置上的 PDF"
             onClick={() => {
-              if (confirm('移除此文獻的 PDF？（書目、引用句與筆記都會保留）')) void lib.removePdf(r.id);
+              const msg = r.cloudPdf
+                ? '移除這台裝置上的 PDF？雲端副本會保留，之後可再下載。'
+                : '移除此文獻的 PDF？（書目、引用句與筆記都會保留）';
+              if (confirm(msg)) void lib.removePdf(r.id);
             }}
           >
             <Trash2 size={14} />
+          </button>
+        </div>
+      )}
+      {hasLocal && r.cloudPdf && localStamp && r.cloudPdf.updatedAt > localStamp && (
+        <div className="flex items-center gap-2 border-b border-brand-200 bg-brand-50 px-3 py-1.5 text-xs text-brand-700">
+          <RefreshCw size={13} />
+          <span className="flex-1">雲端有較新版本的 PDF（可能在其他裝置編輯過）</span>
+          <button className="font-medium underline" disabled={cloud.downloading.has(r.id)} onClick={() => void cloud.downloadPdf(r)}>
+            {cloud.downloading.has(r.id) ? '更新中…' : '更新'}
           </button>
         </div>
       )}

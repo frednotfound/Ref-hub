@@ -110,8 +110,8 @@ function ReferenceCardBase({ r, terms, snippet, selected, active, hasLocalPdf, p
         )}
         <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-6">
           {r.hasPdf && (
-            <span className={cx('tag', !hasLocalPdf && 'opacity-60')} title={hasLocalPdf ? '本機有 PDF' : 'PDF 存在另一台裝置'}>
-              <FileText size={11} /> PDF{!hasLocalPdf && '（其他裝置）'}
+            <span className={cx('tag', !hasLocalPdf && 'opacity-60')} title={hasLocalPdf ? '本機有 PDF' : r.cloudPdf ? 'PDF 在雲端，開啟時下載' : 'PDF 存在另一台裝置'}>
+              <FileText size={11} /> PDF{!hasLocalPdf && (r.cloudPdf ? '（雲端）' : '（其他裝置）')}
             </span>
           )}
           {r.quotes.length > 0 && (

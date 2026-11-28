@@ -45,7 +45,8 @@ export interface LibraryApi {
   restore: (ids: string[]) => void;
   purge: (ids: string[]) => Promise<void>;
 
-  attachPdf: (refId: string, blob: Blob, name?: string, text?: string) => Promise<void>;
+  /** opts.stamp：PDF 的版本時間（從雲端下載時沿用雲端版本，避免又被當成新版本上傳） */
+  attachPdf: (refId: string, blob: Blob, name?: string, text?: string, opts?: { stamp?: string }) => Promise<void>;
   removePdf: (refId: string) => Promise<void>;
   getPdf: (refId: string) => Promise<PdfRecord | undefined>;
 
@@ -310,8 +311,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     async (ids: string[]) => {
       const set = new Set(ids);
       // 一併刪除 Google Drive 上的附件（已登入時；失敗不影響本機刪除）
-      const files = refsRef.current.filter((r) => set.has(r.id)).flatMap((r) => r.attachments ?? []);
-      if (files.length && getValidToken()) files.forEach((f) => void deleteAttachmentFile(f.id).catch(() => undefined));
+      const files = refsRef.current
+        .filter((r) => set.has(r.id))
+        .flatMap((r) => [...(r.attachments ?? []).map((a) => a.id), r.cloudPdf?.fileId, r.cloudPdf?.thumbId])
+        .filter((x): x is string => Boolean(x));
+      if (files.length && getValidToken()) files.forEach((id) => void deleteAttachmentFile(id).catch(() => undefined));
       commitRefs(refsRef.current.filter((r) => !set.has(r.id)));
       setPdfIds((prev) => new Set([...prev].filter((id) => !set.has(id))));
       ids.forEach((id) => {
@@ -331,14 +335,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   /* ---------- PDF ---------- */
   const attachPdf = useCallback(
-    async (refId: string, blob: Blob, name?: string, text?: string) => {
-      const rec: PdfRecord = { id: refId, blob, size: blob.size, name, text, updatedAt: nowIso() };
+    async (refId: string, blob: Blob, name?: string, text?: string, opts?: { stamp?: string }) => {
+      const rec: PdfRecord = { id: refId, blob, size: blob.size, name, text, updatedAt: opts?.stamp ?? nowIso() };
       await db.putPdf(rec);
       // 先產生第 1 頁縮圖（側邊預覽用），完成後再遞增版本號讓預覽與閱讀器重新載入
       await createThumbnail(refId, blob);
       setPdfIds((prev) => new Set(prev).add(refId));
       setPdfVersions((v) => ({ ...v, [refId]: (v[refId] ?? 0) + 1 }));
-      void updateReference(refId, { hasPdf: true });
+      void updateReference(refId, { hasPdf: true, pdfUpdatedAt: rec.updatedAt });
       void navigator.storage?.persist?.();
       if (text !== undefined) {
         textsRef.current.set(refId, text);
@@ -370,7 +374,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       invalidateThumbnail(refId);
       setTextsVersion((v) => v + 1);
       setPdfVersions((v) => ({ ...v, [refId]: (v[refId] ?? 0) + 1 }));
-      void updateReference(refId, { hasPdf: false });
+      // 雲端還有副本時仍視為「有 PDF」（其他裝置可下載）
+      const cur = refsRef.current.find((r) => r.id === refId);
+      void updateReference(refId, { hasPdf: Boolean(cur?.cloudPdf) });
     },
     [updateReference],
   );

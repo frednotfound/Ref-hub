@@ -12,6 +12,7 @@ const K = {
   sort: 'litlib.sort',
   preview: 'litlib.previewMode',
   tagColors: 'litlib.tagColors',
+  pdfCloud: 'litlib.pdfCloud',
 } as const;
 
 function read<T>(key: string, fallback: T): T {
@@ -54,6 +55,9 @@ export const settings = {
   setSplit: (v: number) => write(K.split, v),
   getTagColors: () => read<TagColorMap>(K.tagColors, { colors: {}, updatedAt: '' }),
   setTagColors: (v: TagColorMap) => write(K.tagColors, v),
+  /** 這台裝置是否把 PDF 上傳到 Google Drive */
+  getPdfCloud: () => read<boolean>(K.pdfCloud, false),
+  setPdfCloud: (v: boolean) => write(K.pdfCloud, v ? true : null),
   getPreview: () => read<boolean>(K.preview, false),
   setPreview: (v: boolean) => write(K.preview, v ? true : null),
   getSort: () => read<SortKey>(K.sort, 'updated'),
