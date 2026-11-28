@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type MouseEvent } from 'react';
 import { BookMarked, ExternalLink, FileText, Globe, GraduationCap, Newspaper, Quote, Trash2 } from 'lucide-react';
 import { citeNarrative, citeParenthetical } from '../lib/apa';
 import { copyText } from '../lib/clipboard';
@@ -22,15 +22,23 @@ interface Props {
   terms: string[];
   snippet?: { source: string; text: string };
   selected?: boolean;
+  /** 側邊預覽模式中目前預覽的文獻 */
+  active?: boolean;
   hasLocalPdf: boolean;
   projectNames?: string[];
   onToggleSelect?: () => void;
+  /** 提供時：點一下 = 預覽、點兩下 = 開啟分頁；未提供時點一下就開啟分頁 */
+  onPreview?: () => void;
   onOpen: () => void;
   onStatus: (s: ReadStatus) => void;
   onDelete?: () => void;
 }
 
-function ReferenceCardBase({ r, terms, snippet, selected, hasLocalPdf, projectNames, onToggleSelect, onOpen, onStatus, onDelete }: Props) {
+/** 點到卡片內的按鈕、連結、勾選框時不觸發卡片本身的點擊 */
+const isInteractive = (target: EventTarget | null) =>
+  target instanceof Element && Boolean(target.closest('button, a, input, textarea, select, label'));
+
+function ReferenceCardBase({ r, terms, snippet, selected, active, hasLocalPdf, projectNames, onToggleSelect, onPreview, onOpen, onStatus, onDelete }: Props) {
   const toast = useToast();
   const Icon = TYPE_ICON[r.type];
   const link = linkOf(r);
@@ -42,11 +50,31 @@ function ReferenceCardBase({ r, terms, snippet, selected, hasLocalPdf, projectNa
     toast(`已複製：${text}`, { kind: 'success' });
   };
 
+  const onClick = (e: MouseEvent) => {
+    if (isInteractive(e.target)) return;
+    (onPreview ?? onOpen)();
+  };
+  const onDoubleClick = (e: MouseEvent) => {
+    if (!onPreview || isInteractive(e.target)) return;
+    window.getSelection()?.removeAllRanges();
+    onOpen();
+  };
+
   return (
     <article
+      data-ref-id={r.id}
+      tabIndex={0}
+      aria-current={active ? 'true' : undefined}
+      onClick={onClick}
+      onDoubleClick={onDoubleClick}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !isInteractive(e.target)) onOpen();
+      }}
       className={cx(
-        'group card flex gap-3 p-4 transition hover:border-brand-200',
-        selected && 'border-brand-500 bg-brand-50/40 ring-1 ring-brand-500',
+        'ref-card group flex cursor-pointer gap-3 p-4',
+        onPreview && 'select-none',
+        selected && 'ref-card-selected',
+        active && 'ref-card-active',
       )}
     >
       {onToggleSelect && (
@@ -61,9 +89,9 @@ function ReferenceCardBase({ r, terms, snippet, selected, hasLocalPdf, projectNa
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">
           <Icon size={15} className="mt-0.5 shrink-0 text-stone-400" aria-label={TYPE_LABEL[r.type]} />
-          <button className="min-w-0 flex-1 text-left font-medium leading-snug hover:text-brand-700" onClick={onOpen}>
+          <h3 className="min-w-0 flex-1 font-medium leading-snug text-ink">
             <Hl text={r.title} terms={terms} />
-          </button>
+          </h3>
           <StatusPill status={r.status} onClick={() => onStatus(nextStatus)} />
         </div>
         <p className="mt-1 truncate pl-6 text-sm text-stone-600">

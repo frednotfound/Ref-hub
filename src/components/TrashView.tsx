@@ -1,4 +1,4 @@
-import { ArrowLeft, RotateCcw, Trash2 } from 'lucide-react';
+import { RotateCcw, Trash2 } from 'lucide-react';
 import { authorsLine, relativeTime } from '../lib/util';
 import { useLibrary } from '../store/library';
 import { useToast } from '../store/toast';
@@ -19,9 +19,6 @@ export function TrashView({ navigate }: { navigate: (v: View) => void }) {
   return (
     <div className="mx-auto max-w-4xl px-4 py-5 sm:px-6">
       <div className="mb-4 flex items-center gap-3">
-        <button className="btn-icon" aria-label="回到專案庫" onClick={() => navigate({ kind: 'lobby' })}>
-          <ArrowLeft size={18} />
-        </button>
         <div className="flex-1">
           <h1 className="text-xl font-semibold">垃圾桶</h1>
           <p className="text-sm text-muted">刪除的文獻會先放在這裡，可隨時還原</p>
@@ -38,7 +35,11 @@ export function TrashView({ navigate }: { navigate: (v: View) => void }) {
         )}
       </div>
       {!trashed.length ? (
-        <EmptyState icon={<Trash2 size={20} />} title="垃圾桶是空的" />
+        <EmptyState icon={<Trash2 size={20} />} title="垃圾桶是空的">
+          <button className="btn-secondary mt-3" onClick={() => navigate({ kind: 'lobby' })}>
+            回到專案庫
+          </button>
+        </EmptyState>
       ) : (
         <ul className="space-y-2">
           {trashed.map((r) => (

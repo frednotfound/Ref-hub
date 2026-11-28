@@ -1,35 +1,78 @@
 @import 'tailwindcss';
 
+/* 深色模式改為 class 觸發（<html class="dark">）；目前只有淺色主題，dark: 樣式先保留供日後擴充 */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* ========================================================================== */
-/*  設計 Token：要換風格時，從這裡改即可                                          */
+/*  設計 Token — Slate 專業研究工具風格                                          */
+/*  要微調視覺，只需改這一段。                                                   */
 /* ========================================================================== */
 @theme {
   --font-sans: 'Inter', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, -apple-system, sans-serif;
   --font-serif: 'Noto Serif TC', 'Source Han Serif TC', 'PMingLiU', Georgia, serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
 
-  --color-brand-50: #eef2ff;
-  --color-brand-100: #e0e7ff;
-  --color-brand-200: #c7d2fe;
-  --color-brand-500: #6366f1;
-  --color-brand-600: #4f46e5;
-  --color-brand-700: #4338ca;
+  /* 品牌與語意色 */
+  --color-primary: #334155; /* 主要按鈕、Logo */
+  --color-primary-hover: #1e293b;
+  --color-accent: #2563eb; /* 連結、選取、焦點 */
+  --color-canvas: #f8fafc; /* Background */
+  --color-surface: #ffffff; /* Surface */
+  --color-chrome: #f1f5f9; /* 頂部分頁列底色 */
+  --color-ink: #0f172a; /* Text Primary */
+  --color-muted: #64748b; /* Text Secondary */
+  --color-faint: #94a3b8; /* 佔位文字、分隔符 */
+  --color-line: #e2e8f0; /* Border */
+  --color-success: #0f766e;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
 
-  --color-surface: #ffffff;
-  --color-canvas: #fafaf9;
-  --color-line: #e7e5e4;
-  --color-ink: #1c1917;
-  --color-muted: #78716c;
+  /* 強調色色階（沿用 brand-* 命名，元件中的選取／焦點狀態會自動套用） */
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-200: #bfdbfe;
+  --color-brand-500: #3b82f6;
+  --color-brand-600: #2563eb;
+  --color-brand-700: #1d4ed8;
+
+  /* 中性色：把元件裡的 stone-* 統一換成 Slate 藍灰 */
+  --color-stone-50: #f8fafc;
+  --color-stone-100: #f1f5f9;
+  --color-stone-200: #e2e8f0;
+  --color-stone-300: #cbd5e1;
+  --color-stone-400: #94a3b8;
+  --color-stone-500: #64748b;
+  --color-stone-600: #475569;
+  --color-stone-700: #334155;
+  --color-stone-800: #1e293b;
+  --color-stone-900: #0f172a;
+
+  /* 成功色：把 emerald-* 換成低飽和的 teal（Success #0F766E） */
+  --color-emerald-50: #f0fdfa;
+  --color-emerald-100: #ccfbf1;
+  --color-emerald-500: #0d9488;
+  --color-emerald-600: #0f766e;
+  --color-emerald-700: #0f766e;
+  --color-emerald-800: #115e59;
+
+  --radius-card: 0.5rem;
+  --shadow-xs: 0 1px 2px rgb(15 23 42 / 0.04);
+  --shadow-sm: 0 1px 3px rgb(15 23 42 / 0.06), 0 1px 2px rgb(15 23 42 / 0.03);
+  --shadow-md: 0 4px 12px rgb(15 23 42 / 0.08);
+  --shadow-lg: 0 8px 24px rgb(15 23 42 / 0.1);
+  --shadow-xl: 0 12px 32px rgb(15 23 42 / 0.12);
+  --shadow-2xl: 0 16px 48px rgb(15 23 42 / 0.16);
 
   --animate-shimmer: shimmer 1.4s ease-in-out infinite;
-  --animate-slide-in: slide-in 0.18s ease-out;
-  --animate-fade-in: fade-in 0.15s ease-out;
+  --animate-slide-in: slide-in 0.14s ease-out;
+  --animate-fade-in: fade-in 0.12s ease-out;
 
   @keyframes shimmer {
     0% { background-position: -400px 0; }
     100% { background-position: 400px 0; }
   }
   @keyframes slide-in {
-    from { transform: translateY(-6px); opacity: 0; }
+    from { transform: translateY(-3px); opacity: 0; }
     to { transform: translateY(0); opacity: 1; }
   }
   @keyframes fade-in {
@@ -45,7 +88,8 @@
     height: 100%;
   }
   body {
-    @apply bg-canvas text-ink font-sans antialiased;
+    @apply bg-canvas font-sans text-ink antialiased;
+    font-feature-settings: 'cv11', 'ss01';
     -webkit-tap-highlight-color: transparent;
   }
   button {
@@ -55,109 +99,166 @@
     cursor: not-allowed;
   }
   ::selection {
-    @apply bg-brand-200;
+    background: rgb(37 99 235 / 0.18);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
   }
 }
 
 @utility btn {
-  @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors select-none
-    disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500;
+  @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors select-none
+    disabled:opacity-50;
 }
 @utility card {
-  @apply rounded-xl border border-line bg-surface;
+  @apply rounded-lg border border-line bg-surface;
 }
 
 /* ========================================================================== */
 /*  語意化元件 class                                                             */
 /* ========================================================================== */
 @layer components {
+  /* ---- 按鈕 ---- */
   .btn-primary {
-    @apply btn bg-brand-600 text-white hover:bg-brand-700;
+    @apply btn bg-primary text-white shadow-xs hover:bg-primary-hover;
   }
   .btn-secondary {
-    @apply btn border border-line bg-surface text-ink hover:bg-stone-100;
+    @apply btn border border-line bg-surface text-ink shadow-xs hover:border-stone-300 hover:bg-stone-50;
   }
   .btn-ghost {
     @apply btn text-stone-600 hover:bg-stone-100 hover:text-ink;
   }
   .btn-danger {
-    @apply btn text-red-600 hover:bg-red-50;
+    @apply btn text-danger hover:bg-red-50;
   }
   .btn-icon {
-    @apply inline-flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 transition-colors hover:bg-stone-100 hover:text-ink;
+    @apply inline-flex h-8 w-8 items-center justify-center rounded-md text-stone-500 transition-colors hover:bg-stone-100 hover:text-ink;
   }
 
+  /* ---- 表單 ---- */
   .input {
-    @apply w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm outline-none transition
-      placeholder:text-stone-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100;
+    @apply w-full rounded-md border border-line bg-surface px-3 py-2 text-sm outline-none transition
+      placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15;
   }
   .input-bare {
-    @apply w-full bg-transparent outline-none placeholder:text-stone-400;
+    @apply w-full bg-transparent outline-none placeholder:text-faint;
   }
   .label {
     @apply mb-1 block text-xs font-medium text-muted;
   }
 
+  /* ---- 卡片 ---- */
   .card-hover {
-    @apply card transition hover:border-brand-200 hover:shadow-sm;
+    @apply card transition hover:border-stone-300 hover:shadow-sm;
+  }
+  .ref-card {
+    @apply card transition-colors outline-none hover:border-stone-300 focus-visible:border-accent;
+  }
+  .ref-card-selected {
+    @apply border-brand-200 bg-brand-50/50;
+  }
+  .ref-card-active {
+    @apply border-accent bg-brand-50/40 shadow-[inset_3px_0_0_var(--color-accent)];
   }
 
+  /* ---- 標籤、狀態 ---- */
   .chip {
-    @apply inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs text-stone-600;
+    @apply inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs text-stone-600 transition-colors hover:border-stone-300;
   }
   .chip-active {
-    @apply border-brand-500 bg-brand-50 text-brand-700;
+    @apply border-accent/40 bg-brand-50 text-brand-700;
   }
   .tag {
-    @apply inline-flex items-center gap-1 rounded-md bg-stone-100 px-1.5 py-0.5 text-xs text-stone-600;
+    @apply inline-flex items-center gap-1 rounded bg-stone-100 px-1.5 py-0.5 text-xs text-stone-600;
   }
-
   .status-unread {
     @apply bg-stone-100 text-stone-600;
   }
   .status-reading {
-    @apply bg-amber-100 text-amber-800;
+    @apply bg-amber-50 text-amber-700 ring-1 ring-amber-200/70;
   }
   .status-cited {
-    @apply bg-emerald-100 text-emerald-800;
+    @apply bg-emerald-50 text-success ring-1 ring-emerald-100;
   }
-
   .kbd {
     @apply rounded border border-line bg-stone-50 px-1.5 font-mono text-[10px] text-stone-500;
   }
-
   .section-title {
     @apply flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase;
   }
 
+  /* ---- 頂部分頁列（Notion／檔案管理器風格） ---- */
+  .nav-arrow {
+    @apply inline-flex h-7 w-7 items-center justify-center rounded-md text-stone-500 transition-colors hover:bg-stone-200/70 hover:text-ink
+      disabled:opacity-30 disabled:hover:bg-transparent;
+  }
+  .tab {
+    @apply relative flex h-8 max-w-56 min-w-0 shrink-0 items-center gap-1.5 self-end rounded-t-md border border-b-0 border-transparent px-3
+      text-[13px] text-muted transition-colors hover:bg-stone-200/60 hover:text-ink;
+  }
+  .tab-active {
+    @apply z-10 -mb-px h-[33px] border-line bg-surface text-ink hover:bg-surface;
+  }
+  .tab-close {
+    @apply ml-0.5 shrink-0 rounded p-0.5 opacity-0 transition hover:bg-stone-200 group-hover:opacity-70;
+  }
+  .crumb {
+    @apply inline-flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-muted transition-colors hover:bg-stone-100 hover:text-ink;
+  }
+  .crumb-current {
+    @apply font-medium text-ink hover:bg-transparent;
+  }
+
+  /* ---- 側邊預覽 ---- */
+  .view-toggle {
+    @apply inline-flex h-[34px] w-[34px] items-center justify-center rounded-md border border-line bg-surface text-stone-500 transition-colors hover:bg-stone-50 hover:text-ink;
+  }
+  .view-toggle-on {
+    @apply border-accent/40 bg-brand-50 text-accent hover:bg-brand-50 hover:text-accent;
+  }
+  .preview-thumb {
+    @apply rounded-md border border-line bg-canvas transition-colors hover:border-stone-300;
+  }
+
+  /* ---- 左下角垃圾桶 ---- */
+  .trash-fab {
+    @apply fixed bottom-5 left-5 z-40 flex h-11 w-11 items-center justify-center rounded-full border border-line bg-surface text-stone-500 shadow-md
+      transition-colors hover:border-red-200 hover:text-danger;
+  }
+  .trash-fab-active {
+    @apply border-red-200 bg-red-50 text-danger;
+  }
+  .trash-fab-badge {
+    @apply absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-white tabular-nums;
+  }
+
+  /* ---- 其他 ---- */
   .skeleton {
-    background: linear-gradient(90deg, #f0efed 0px, #fafaf9 80px, #f0efed 160px);
+    background: linear-gradient(90deg, #eef2f6 0px, #f8fafc 80px, #eef2f6 160px);
     background-size: 800px 100%;
     @apply animate-shimmer rounded-md;
   }
-
   .mark {
-    @apply rounded-sm bg-yellow-200/80 px-px text-inherit;
+    @apply rounded-sm bg-amber-100 px-px text-inherit;
   }
-
   .toast-stack {
     @apply pointer-events-none fixed inset-x-0 bottom-4 z-[100] flex flex-col items-center gap-2 px-4;
   }
   .toast {
-    @apply pointer-events-auto flex w-full max-w-md animate-slide-in items-center gap-2 rounded-xl bg-stone-900 px-4 py-2.5 text-sm text-white shadow-lg;
+    @apply pointer-events-auto flex w-full max-w-md animate-slide-in items-center gap-2 rounded-lg bg-stone-900 px-4 py-2.5 text-sm text-white shadow-lg;
   }
   .toast-error {
-    @apply bg-red-700;
+    @apply bg-danger;
   }
   .toast-success {
-    @apply bg-emerald-700;
+    @apply bg-success;
   }
-
   .drawer {
-    @apply fixed inset-y-0 right-0 z-50 flex w-full max-w-md animate-fade-in flex-col border-l border-line bg-surface shadow-2xl;
+    @apply fixed inset-y-0 right-0 z-50 flex w-full max-w-md animate-fade-in flex-col border-l border-line bg-surface shadow-xl;
   }
   .backdrop {
-    @apply fixed inset-0 z-40 animate-fade-in bg-stone-900/30;
+    @apply fixed inset-0 z-40 animate-fade-in bg-stone-900/20;
   }
 }
 
@@ -214,7 +315,7 @@
   display: contents;
 }
 .textLayer ::selection {
-  background: rgb(79 70 229 / 0.28);
+  background: rgb(37 99 235 / 0.25);
 }
 .textLayer br::selection {
   background: transparent;

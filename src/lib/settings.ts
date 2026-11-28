@@ -10,6 +10,7 @@ const K = {
   clientId: 'litlib.gClientId',
   token: 'litlib.gToken',
   sort: 'litlib.sort',
+  preview: 'litlib.previewMode',
 } as const;
 
 function read<T>(key: string, fallback: T): T {
@@ -50,6 +51,8 @@ export const settings = {
   setUiMode: (v: UiMode) => write(K.uiMode, v === 'auto' ? null : v),
   getSplit: () => read<number>(K.split, 0.6),
   setSplit: (v: number) => write(K.split, v),
+  getPreview: () => read<boolean>(K.preview, false),
+  setPreview: (v: boolean) => write(K.preview, v ? true : null),
   getSort: () => read<SortKey>(K.sort, 'updated'),
   setSort: (v: SortKey) => write(K.sort, v),
   getPurged: () => read<Tombstone[]>(K.purged, []),

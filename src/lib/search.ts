@@ -261,6 +261,7 @@ interface SearchDoc {
   meta: string;
   notes: string;
   quotes: string;
+  abstract: string;
   /** 全部小寫的短欄位合併字串 */
   shortLc: string;
   /** 全文（網頁快照 + PDF 萃取文字），小寫 */
@@ -287,7 +288,8 @@ export function buildIndex(refs: Reference[], pdfTexts: Map<string, string>): Se
       meta,
       notes: r.notes,
       quotes,
-      shortLc: [r.title, authors, meta, r.notes, quotes].join(' \u0001 ').toLowerCase(),
+      abstract: r.abstract ?? '',
+      shortLc: [r.title, authors, meta, r.notes, quotes, r.abstract ?? ''].join(' \u0001 ').toLowerCase(),
       fullLc: fullRaw.toLowerCase(),
       fullRaw,
     };
@@ -300,6 +302,7 @@ export function buildIndex(refs: Reference[], pdfTexts: Map<string, string>): Se
       { name: 'meta', weight: 1 },
       { name: 'quotes', weight: 1 },
       { name: 'notes', weight: 1 },
+      { name: 'abstract', weight: 1 },
     ],
     threshold: 0.32,
     ignoreLocation: true,
@@ -389,6 +392,7 @@ function makeSnippet(d: SearchDoc, terms: string[]): { source: string; text: str
   const titleLc = `${d.title} ${d.authors}`.toLowerCase();
   if (terms.every((t) => titleLc.includes(t.toLowerCase()))) return null;
   const fields: Array<[string, string]> = [
+    ['摘要', d.abstract],
     ['筆記', d.notes],
     ['引用句', d.quotes],
     ['全文', d.fullRaw],

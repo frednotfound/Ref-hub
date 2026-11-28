@@ -20,6 +20,7 @@ interface CslLike {
   publisher?: string;
   type?: string;
   language?: string;
+  abstract?: string;
 }
 
 const first = (v: string | string[] | undefined): string => (Array.isArray(v) ? v[0] ?? '' : v ?? '');
@@ -77,6 +78,7 @@ export function cslToDraft(m: CslLike): RefDraft {
     url: m.URL,
     publisher: m.publisher ? stripTags(m.publisher) : undefined,
     publishedDate: dp.length === 3 ? `${dp[0]}-${p(dp[1])}-${p(dp[2])}` : undefined,
+    abstract: m.abstract ? stripTags(m.abstract).replace(/^abstract[:\s]*/i, '') || undefined : undefined,
   };
   draft.language = m.language?.startsWith('zh') ? 'zh' : detectLang(title, authors.map((a) => a.family + a.given).join(''));
   return draft;

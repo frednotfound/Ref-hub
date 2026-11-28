@@ -44,6 +44,8 @@ export interface Reference {
   accessDate?: string;
   siteName?: string;
   publisher?: string;
+  /** 摘要 */
+  abstract?: string;
   /** 網頁發布日期 YYYY-MM-DD（APA 網頁格式用，可留空） */
   publishedDate?: string;
   /** 學位論文類型（APA 學位論文格式用） */
@@ -67,6 +69,14 @@ export interface PdfRecord {
   name?: string;
   /** pdf.js 萃取的全文（只存本機，供搜尋使用，不同步） */
   text?: string;
+  updatedAt: string;
+}
+
+/** PDF 第 1 頁縮圖（側邊預覽用，只存本機） */
+export interface ThumbRecord {
+  id: string;
+  blob: Blob;
+  width: number;
   updatedAt: string;
 }
 
@@ -107,6 +117,7 @@ export type RefDraft = Partial<
     | 'publishedDate'
     | 'thesisType'
     | 'snapshotText'
+    | 'abstract'
     | 'tags'
   >
 >;

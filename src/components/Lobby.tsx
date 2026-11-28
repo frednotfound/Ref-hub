@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { BookOpen, FolderOpen, Library, Plus, Trash2 } from 'lucide-react';
+import { BookOpen, FolderOpen, Library, Plus } from 'lucide-react';
 import { useLibrary } from '../store/library';
 import { relativeTime } from '../lib/util';
 import type { Project, Reference, View } from '../types';
@@ -29,7 +29,7 @@ function Progress({ s }: { s: Stats }) {
     <div>
       <div className="flex h-1.5 overflow-hidden rounded-full bg-stone-100">
         <div className="bg-emerald-500" style={{ width: `${pct(s.cited)}%` }} />
-        <div className="bg-amber-400" style={{ width: `${pct(s.read - s.cited)}%` }} />
+        <div className="bg-stone-400" style={{ width: `${pct(s.read - s.cited)}%` }} />
       </div>
       <div className="mt-2 flex gap-3 text-xs text-muted">
         <span>
@@ -42,7 +42,7 @@ function Progress({ s }: { s: Stats }) {
 }
 
 export function Lobby({ navigate }: { navigate: (v: View) => void }) {
-  const { projects, active, references, ready, createProject } = useLibrary();
+  const { projects, active, ready, createProject } = useLibrary();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
@@ -58,7 +58,6 @@ export function Lobby({ navigate }: { navigate: (v: View) => void }) {
     return withStats.sort((a, b) => b.s.last.localeCompare(a.s.last));
   }, [projects, byProject]);
 
-  const trashCount = references.length - active.length;
   const allStats = useMemo(() => statsFor(active, ''), [active]);
 
   const submit = () => {
@@ -149,14 +148,6 @@ export function Lobby({ navigate }: { navigate: (v: View) => void }) {
           </button>
         )}
 
-        <button
-          className="flex items-center gap-3 rounded-xl border border-dashed border-line p-5 text-left text-stone-500 transition hover:bg-stone-100"
-          onClick={() => navigate({ kind: 'trash' })}
-        >
-          <Trash2 size={18} />
-          <span className="flex-1 text-sm font-medium">垃圾桶</span>
-          <span className="text-xs">{trashCount} 篇</span>
-        </button>
       </div>
 
       {active.length === 0 && (

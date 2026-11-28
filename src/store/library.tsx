@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import * as db from '../lib/db';
 import { mergeLibraries, toLibraryFile, type MergedLibrary } from '../lib/merge';
 import { extractPdf } from '../lib/pdf';
+import { createThumbnail, invalidateThumbnail } from '../lib/thumbnail';
 import { settings } from '../lib/settings';
 import { detectLang, normalizeDoi, normalizeTitle, nowIso, uid } from '../lib/util';
 import type { LibraryFile, PdfRecord, Project, RefDraft, Reference, Tombstone } from '../types';
@@ -27,8 +28,9 @@ export interface LibraryApi {
   deleteProject: (id: string) => void;
 
   addReference: (draft: RefDraft, projectId: string | null) => Reference;
-  updateReference: (id: string, patch: Partial<Omit<Reference, 'id' | 'createdAt'>>) => void;
-  updateReferences: (ids: string[], fn: (r: Reference) => Partial<Reference> | null) => void;
+  /** 立即更新畫面（樂觀 UI）；回傳的 Promise 在寫入 IndexedDB 後完成（true = 成功，失敗時已顯示提示，不會 reject） */
+  updateReference: (id: string, patch: Partial<Omit<Reference, 'id' | 'createdAt'>>) => Promise<boolean>;
+  updateReferences: (ids: string[], fn: (r: Reference) => Partial<Reference> | null) => Promise<boolean>;
   copyToProject: (ids: string[], projectId: string) => void;
   moveToProject: (ids: string[], fromId: string | null, toId: string) => void;
   removeFromProject: (ids: string[], projectId: string) => void;
@@ -76,6 +78,7 @@ function blankReference(draft: RefDraft, projectId: string | null): Reference {
     accessDate: draft.accessDate,
     siteName: draft.siteName,
     publisher: draft.publisher,
+    abstract: draft.abstract,
     publishedDate: draft.publishedDate,
     thesisType: draft.thesisType,
     status: 'unread',
@@ -126,12 +129,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
 
   const persist = useCallback(
-    (p: Promise<unknown>) => {
-      p.catch((err: unknown) => {
-        console.error(err);
-        toast(`寫入本機資料庫失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
-      });
-    },
+    (p: Promise<unknown>): Promise<boolean> =>
+      p.then(
+        () => true,
+        (err: unknown) => {
+          console.error(err);
+          toast(`寫入本機資料庫失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
+          return false;
+        },
+      ),
     [toast],
   );
 
@@ -178,7 +184,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const now = nowIso();
       const p: Project = { id: uid(), name: name.trim() || '未命名專案', description: description?.trim() || undefined, createdAt: now, updatedAt: now };
       commitProjects([...projectsRef.current, p]);
-      persist(db.putProjects([p]));
+      void persist(db.putProjects([p]));
       return p;
     },
     [commitProjects, persist],
@@ -195,14 +201,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       });
       if (!changed.length) return;
       commitProjects(next);
-      persist(db.putProjects(changed));
+      void persist(db.putProjects(changed));
     },
     [commitProjects, persist],
   );
 
   /* ---------- 文獻：批次更新的共用邏輯 ---------- */
   const mutateRefs = useCallback(
-    (ids: Iterable<string>, fn: (r: Reference) => Reference | null) => {
+    (ids: Iterable<string>, fn: (r: Reference) => Reference | null): Promise<boolean> => {
       const set = new Set(ids);
       const changed: Reference[] = [];
       const next = refsRef.current.map((r) => {
@@ -212,9 +218,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         changed.push(n);
         return n;
       });
-      if (!changed.length) return;
+      if (!changed.length) return Promise.resolve(true);
       commitRefs(next);
-      persist(db.putReferences(changed));
+      return persist(db.putReferences(changed));
     },
     [commitRefs, persist],
   );
@@ -222,11 +228,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const deleteProject = useCallback(
     (id: string) => {
       commitProjects(projectsRef.current.filter((p) => p.id !== id));
-      persist(db.deleteProjects([id]));
+      void persist(db.deleteProjects([id]));
       settings.addPurged([{ id, kind: 'project', at: nowIso() }]);
       const affected = refsRef.current.filter((r) => r.projectIds.includes(id)).map((r) => r.id);
       const now = nowIso();
-      mutateRefs(affected, (r) => ({ ...r, projectIds: r.projectIds.filter((x) => x !== id), updatedAt: now }));
+      void mutateRefs(affected, (r) => ({ ...r, projectIds: r.projectIds.filter((x) => x !== id), updatedAt: now }));
     },
     [commitProjects, mutateRefs, persist],
   );
@@ -235,7 +241,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     (draft: RefDraft, projectId: string | null) => {
       const ref = blankReference(draft, projectId);
       commitRefs([ref, ...refsRef.current]);
-      persist(db.putReferences([ref]));
+      void persist(db.putReferences([ref]));
       return ref;
     },
     [commitRefs, persist],
@@ -244,7 +250,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const updateReference = useCallback(
     (id: string, patch: Partial<Omit<Reference, 'id' | 'createdAt'>>) => {
       const now = nowIso();
-      mutateRefs([id], (r) => ({ ...r, ...patch, updatedAt: now }));
+      return mutateRefs([id], (r) => ({ ...r, ...patch, updatedAt: now }));
     },
     [mutateRefs],
   );
@@ -252,7 +258,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const updateReferences = useCallback(
     (ids: string[], fn: (r: Reference) => Partial<Reference> | null) => {
       const now = nowIso();
-      mutateRefs(ids, (r) => {
+      return mutateRefs(ids, (r) => {
         const patch = fn(r);
         return patch ? { ...r, ...patch, updatedAt: now } : null;
       });
@@ -261,35 +267,45 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
 
   const copyToProject = useCallback(
-    (ids: string[], projectId: string) =>
-      updateReferences(ids, (r) => (r.projectIds.includes(projectId) ? null : { projectIds: [...r.projectIds, projectId] })),
+    (ids: string[], projectId: string) => {
+      void updateReferences(ids, (r) => (r.projectIds.includes(projectId) ? null : { projectIds: [...r.projectIds, projectId] }));
+    },
     [updateReferences],
   );
 
   const moveToProject = useCallback(
-    (ids: string[], fromId: string | null, toId: string) =>
-      updateReferences(ids, (r) => {
+    (ids: string[], fromId: string | null, toId: string) => {
+      void updateReferences(ids, (r) => {
         const rest = r.projectIds.filter((x) => x !== fromId && x !== toId);
         return { projectIds: [...rest, toId] };
-      }),
+      });
+    },
     [updateReferences],
   );
 
   const removeFromProject = useCallback(
-    (ids: string[], projectId: string) =>
-      updateReferences(ids, (r) => (r.projectIds.includes(projectId) ? { projectIds: r.projectIds.filter((x) => x !== projectId) } : null)),
+    (ids: string[], projectId: string) => {
+      void updateReferences(ids, (r) => (r.projectIds.includes(projectId) ? { projectIds: r.projectIds.filter((x) => x !== projectId) } : null));
+    },
     [updateReferences],
   );
 
-  const trash = useCallback((ids: string[]) => updateReferences(ids, () => ({ deletedAt: nowIso() })), [updateReferences]);
-  const restore = useCallback((ids: string[]) => updateReferences(ids, () => ({ deletedAt: null })), [updateReferences]);
+  const trash = useCallback((ids: string[]) => {
+    void updateReferences(ids, () => ({ deletedAt: nowIso() }));
+  }, [updateReferences]);
+  const restore = useCallback((ids: string[]) => {
+    void updateReferences(ids, () => ({ deletedAt: null }));
+  }, [updateReferences]);
 
   const purge = useCallback(
     async (ids: string[]) => {
       const set = new Set(ids);
       commitRefs(refsRef.current.filter((r) => !set.has(r.id)));
       setPdfIds((prev) => new Set([...prev].filter((id) => !set.has(id))));
-      ids.forEach((id) => textsRef.current.delete(id));
+      ids.forEach((id) => {
+        textsRef.current.delete(id);
+        invalidateThumbnail(id);
+      });
       const at = nowIso();
       settings.addPurged(ids.map<Tombstone>((id) => ({ id, kind: 'reference', at })));
       try {
@@ -306,10 +322,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     async (refId: string, blob: Blob, name?: string, text?: string) => {
       const rec: PdfRecord = { id: refId, blob, size: blob.size, name, text, updatedAt: nowIso() };
       await db.putPdf(rec);
+      // 先產生第 1 頁縮圖（側邊預覽用），完成後再遞增版本號讓預覽與閱讀器重新載入
+      await createThumbnail(refId, blob);
       setPdfIds((prev) => new Set(prev).add(refId));
       setPdfVersions((v) => ({ ...v, [refId]: (v[refId] ?? 0) + 1 }));
-      updateReference(refId, { hasPdf: true });
-      void navigator.storage?.persist?.().catch(() => undefined);
+      void updateReference(refId, { hasPdf: true });
+      void navigator.storage?.persist?.();
       if (text !== undefined) {
         textsRef.current.set(refId, text);
         setTextsVersion((v) => v + 1);
@@ -337,8 +355,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return n;
       });
       textsRef.current.delete(refId);
+      invalidateThumbnail(refId);
       setTextsVersion((v) => v + 1);
-      updateReference(refId, { hasPdf: false });
+      setPdfVersions((v) => ({ ...v, [refId]: (v[refId] ?? 0) + 1 }));
+      void updateReference(refId, { hasPdf: false });
     },
     [updateReference],
   );

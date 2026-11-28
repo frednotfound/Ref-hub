@@ -1,52 +1,63 @@
-import { ArrowLeft, FileText, Globe, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText, FolderOpen, Globe, Home, Library, Trash2, X } from 'lucide-react';
 import { cx } from '../lib/util';
 import type { ReaderTab, Reference } from '../types';
 
-interface Props {
+export type ListTabIcon = 'home' | 'folder' | 'library' | 'trash';
+
+const LIST_ICON = { home: Home, folder: FolderOpen, library: Library, trash: Trash2 } as const;
+
+/* ------------------------------ 上一步／下一步 ------------------------------ */
+
+export function NavArrows({ canBack, canForward, onBack, onForward }: { canBack: boolean; canForward: boolean; onBack: () => void; onForward: () => void }) {
+  return (
+    <div className="flex shrink-0 items-center">
+      <button className="nav-arrow" disabled={!canBack} onClick={onBack} aria-label="上一步" title="上一步">
+        <ChevronLeft size={18} />
+      </button>
+      <button className="nav-arrow" disabled={!canForward} onClick={onForward} aria-label="下一步" title="下一步">
+        <ChevronRight size={18} />
+      </button>
+    </div>
+  );
+}
+
+/* ------------------------------ 分頁列 ------------------------------ */
+
+interface TabStripProps {
+  /** 第一個分頁永遠是「目前的列表」（專案庫／某專案／總庫／垃圾桶），不可關閉 */
+  listLabel: string;
+  listIcon: ListTabIcon;
   tabs: ReaderTab[];
   active: string | null;
   refs: Map<string, Reference>;
-  backLabel: string;
-  onBack: () => void;
+  onActivateList: () => void;
   onActivate: (id: string) => void;
   onClose: (id: string) => void;
 }
 
-/** 動態分頁列：只有開啟文獻時才滑出 */
-export function TabBar({ tabs, active, refs, backLabel, onBack, onActivate, onClose }: Props) {
-  if (!tabs.length) return null;
+/** 像檔案管理器／Notion 一樣：上方只放分頁；列表本身也是一個分頁 */
+export function TabStrip({ listLabel, listIcon, tabs, active, refs, onActivateList, onActivate, onClose }: TabStripProps) {
+  const ListIcon = LIST_ICON[listIcon];
   return (
-    <nav className="flex animate-slide-in items-stretch gap-1 overflow-x-auto border-b border-line bg-stone-100/80 px-2 pt-1.5" aria-label="文獻分頁">
-      <button
-        className={cx(
-          'flex shrink-0 items-center gap-1.5 rounded-t-lg px-3 py-1.5 text-sm transition',
-          active === null ? 'bg-surface font-medium text-ink shadow-sm' : 'text-stone-500 hover:bg-white/60 hover:text-ink',
-        )}
-        onClick={onBack}
-      >
-        <ArrowLeft size={14} /> {backLabel}
+    <nav className="flex min-w-0 flex-1 items-end gap-0.5 self-stretch overflow-x-auto" aria-label="分頁" role="tablist">
+      <button role="tab" aria-selected={active === null} className={cx('tab', active === null && 'tab-active')} onClick={onActivateList} title={listLabel}>
+        <ListIcon size={14} className="shrink-0" />
+        <span className="truncate">{listLabel}</span>
       </button>
-      <span className="my-2 w-px shrink-0 bg-line" />
       {tabs.map((t) => {
         const r = refs.get(t.refId);
         const isActive = active === t.refId;
         const Icon = r?.type === 'website' ? Globe : FileText;
         return (
-          <div
-            key={t.refId}
-            className={cx(
-              'group flex max-w-56 shrink-0 items-center gap-1 rounded-t-lg pr-1 pl-3 text-sm transition',
-              isActive ? 'bg-surface text-ink shadow-sm' : 'text-stone-500 hover:bg-white/60',
-            )}
-          >
-            <button className="flex min-w-0 items-center gap-1.5 py-1.5" onClick={() => onActivate(t.refId)} title={r?.title}>
-              <Icon size={13} className="shrink-0" />
+          <div key={t.refId} role="tab" aria-selected={isActive} className={cx('tab group pr-1', isActive && 'tab-active')}>
+            <button className="flex min-w-0 items-center gap-1.5" onClick={() => onActivate(t.refId)} title={r?.title}>
+              <Icon size={14} className="shrink-0" />
               <span className="truncate">{r?.title ?? '（已刪除）'}</span>
             </button>
             <button
-              className="rounded p-0.5 opacity-60 hover:bg-stone-200 hover:opacity-100"
+              className={cx('tab-close', isActive && 'opacity-60')}
               aria-label="關閉分頁"
-              title="關閉（Esc）"
+              title="關閉分頁（Esc）"
               onClick={() => onClose(t.refId)}
             >
               <X size={13} />
@@ -55,5 +66,45 @@ export function TabBar({ tabs, active, refs, backLabel, onBack, onActivate, onCl
         );
       })}
     </nav>
+  );
+}
+
+/* ------------------------------ 麵包屑 ------------------------------ */
+
+export interface Crumb {
+  label: string;
+  icon?: ListTabIcon | 'doc';
+  onClick?: () => void;
+}
+
+/** 左上方的位置路徑：專案庫 / 測試1 / 文獻標題 */
+export function Breadcrumbs({ items }: { items: Crumb[] }) {
+  return (
+    <ol className="flex min-w-0 items-center gap-1 text-sm" aria-label="目前位置">
+      {items.map((c, i) => {
+        const last = i === items.length - 1;
+        const Icon = c.icon === 'doc' ? FileText : c.icon ? LIST_ICON[c.icon] : null;
+        const content = (
+          <>
+            {Icon && <Icon size={13} className="shrink-0" />}
+            <span className="truncate">{c.label}</span>
+          </>
+        );
+        return (
+          <li key={i} className={cx('flex min-w-0 items-center gap-1', last ? 'shrink' : 'shrink-0')}>
+            {c.onClick && !last ? (
+              <button className="crumb" onClick={c.onClick}>
+                {content}
+              </button>
+            ) : (
+              <span className={cx('crumb', last && 'crumb-current')} aria-current={last ? 'page' : undefined}>
+                {content}
+              </span>
+            )}
+            {!last && <span className="text-faint">/</span>}
+          </li>
+        );
+      })}
+    </ol>
   );
 }

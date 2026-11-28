@@ -1,11 +1,11 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft,
   CheckCheck,
   Copy,
   FileOutput,
   FolderMinus,
   LayoutList,
+  PanelRight,
   Pencil,
   Search,
   Table2,
@@ -16,10 +16,12 @@ import { useAdder } from '../store/adder';
 import { useLibrary } from '../store/library';
 import { useToast } from '../store/toast';
 import { settings, type SortKey } from '../lib/settings';
-import { cx } from '../lib/util';
+import { cx, isTypingTarget } from '../lib/util';
+import { useMediaQuery } from '../hooks';
 import { useSearch } from '../useSearch';
 import type { ReadStatus, Reference, View } from '../types';
 import { MatrixTable } from './MatrixTable';
+import { PreviewPane } from './PreviewPane';
 import { ReferenceCard } from './ReferenceCard';
 import { SmartAddBar } from './SmartAddBar';
 import { EmptyState, ProjectMenu, SkeletonCard, STATUS_LABEL, STATUS_ORDER } from './ui';
@@ -54,6 +56,14 @@ export function ProjectView({ projectId, query, navigate, openRef }: Props) {
   const [editing, setEditing] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
 
+  /* ---------- 側邊預覽模式 ---------- */
+  const wide = useMediaQuery('(min-width: 1024px)'); // 小螢幕自動隱藏切換器
+  const [previewPref, setPreviewPref] = useState(() => settings.getPreview());
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  /** 使用者按 Esc 取消選取後，不要再自動選第一篇 */
+  const [cleared, setCleared] = useState(false);
+  const preview = previewPref && wide && mode === 'list';
+
   const scoped = useMemo(
     () => (projectId ? lib.active.filter((r) => r.projectIds.includes(projectId)) : lib.active),
     [lib.active, projectId],
@@ -72,6 +82,52 @@ export function ProjectView({ projectId, query, navigate, openRef }: Props) {
     scoped.forEach((r) => c[r.status]++);
     return c;
   }, [scoped]);
+
+  // 開啟預覽模式時，若尚未選取且有文獻，自動選取第一篇；選取的文獻被刪除或移出專案時取消選取
+  useEffect(() => {
+    if (!preview) return;
+    if (previewId && !scoped.some((r) => r.id === previewId)) {
+      setPreviewId(null);
+      return;
+    }
+    if (!previewId && !cleared && visible.length) setPreviewId(visible[0].id);
+  }, [preview, previewId, cleared, scoped, visible]);
+
+  const selectPreview = useCallback((id: string | null) => {
+    setPreviewId(id);
+    setCleared(id === null);
+    if (id) document.querySelector(`[data-ref-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, []);
+
+  // 鍵盤：↑／↓ 連續切換、Esc 取消選取（輸入框聚焦或對話框開啟時不攔截）
+  useEffect(() => {
+    if (!preview) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target) || document.querySelector('[aria-modal="true"]')) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!visible.length) return;
+        e.preventDefault();
+        const idx = previewId ? visible.findIndex((r) => r.id === previewId) : -1;
+        const next = e.key === 'ArrowDown' ? Math.min(visible.length - 1, idx + 1) : Math.max(0, idx < 0 ? 0 : idx - 1);
+        selectPreview(visible[next].id);
+      } else if (e.key === 'Escape' && previewId) {
+        selectPreview(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [preview, previewId, visible, selectPreview]);
+
+  const togglePreview = () => {
+    const next = !previewPref;
+    setPreviewPref(next);
+    settings.setPreview(next);
+    if (next) {
+      if (mode !== 'list') setMode('list');
+      setCleared(false);
+    }
+  };
 
   if (projectId && !project) {
     return (
@@ -100,13 +156,10 @@ export function ProjectView({ projectId, query, navigate, openRef }: Props) {
     toast(`已將 ${targets.length} 篇移到垃圾桶`, { action: { label: '復原', run: () => lib.restore(targets) } });
   };
 
-  return (
-    <div className="mx-auto max-w-5xl px-4 py-5 sm:px-6">
+  const listColumn = (
+    <div className={cx('px-4 py-5 sm:px-6', !preview && 'mx-auto max-w-5xl')}>
       {/* ---------- 標題列 ---------- */}
       <div className="mb-4 flex flex-wrap items-start gap-3">
-        <button className="btn-icon mt-0.5" aria-label="回到專案庫" onClick={() => navigate({ kind: 'lobby' })}>
-          <ArrowLeft size={18} />
-        </button>
         <div className="min-w-0 flex-1">
           {editing && project ? (
             <form
@@ -168,6 +221,16 @@ export function ProjectView({ projectId, query, navigate, openRef }: Props) {
                 <Table2 size={15} />
               </button>
             </div>
+            {wide && (
+              <button
+                className={cx('view-toggle', previewPref && mode === 'list' && 'view-toggle-on')}
+                title={previewPref ? '關閉側邊預覽' : '側邊預覽模式（點一下預覽、點兩下開啟）'}
+                aria-pressed={previewPref && mode === 'list'}
+                onClick={togglePreview}
+              >
+                <PanelRight size={15} />
+              </button>
+            )}
             <button className="btn-primary" onClick={() => setSourcesOpen(true)}>
               <FileOutput size={15} /> 產出資料來源
             </button>
@@ -298,9 +361,11 @@ export function ProjectView({ projectId, query, navigate, openRef }: Props) {
               terms={search?.terms ?? []}
               snippet={search?.snippets.get(r.id)}
               selected={selected.has(r.id)}
+              active={preview && previewId === r.id}
               hasLocalPdf={lib.pdfIds.has(r.id)}
               projectNames={projectId ? undefined : r.projectIds.map(projectName).filter(Boolean)}
               onToggleSelect={() => toggle(r.id)}
+              onPreview={preview ? () => selectPreview(r.id) : undefined}
               onOpen={() => openRef(r.id, projectId)}
               onStatus={(s) => lib.updateReference(r.id, { status: s })}
               onDelete={() => trashWithUndo([r.id])}
@@ -318,11 +383,36 @@ export function ProjectView({ projectId, query, navigate, openRef }: Props) {
         </div>
       )}
 
-      {sourcesOpen && (
-        <Suspense fallback={null}>
-          <SourcesDialog refs={scoped} title={project?.name ?? '全部文獻'} onClose={() => setSourcesOpen(false)} />
-        </Suspense>
-      )}
+    </div>
+  );
+
+  const sources = sourcesOpen && (
+    <Suspense fallback={null}>
+      <SourcesDialog refs={scoped} title={project?.name ?? '全部文獻'} onClose={() => setSourcesOpen(false)} />
+    </Suspense>
+  );
+
+  if (!preview) {
+    return (
+      <>
+        {listColumn}
+        {sources}
+      </>
+    );
+  }
+
+  const previewRef = previewId ? scoped.find((r) => r.id === previewId) ?? null : null;
+  return (
+    <div className="flex h-full min-h-0">
+      <div className="min-w-0 basis-[55%] overflow-y-auto">{listColumn}</div>
+      <aside className="min-w-0 basis-[45%] border-l border-line bg-surface" aria-label="文獻預覽">
+        <PreviewPane
+          r={previewRef}
+          stats={{ total: scoped.length, unread: counts.unread, reading: counts.reading, cited: counts.cited }}
+          onOpen={(id) => openRef(id, projectId)}
+        />
+      </aside>
+      {sources}
     </div>
   );
 }

@@ -1,11 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileDown, Loader2, Search } from 'lucide-react';
+import { FileDown, Loader2, Search, Trash2 } from 'lucide-react';
 import { Header } from './components/Header';
 import { Lobby } from './components/Lobby';
 import { MobileApp } from './components/MobileApp';
 import { ProjectView } from './components/ProjectView';
 import { ReferenceCard } from './components/ReferenceCard';
-import { TabBar } from './components/TabBar';
+import { Breadcrumbs, NavArrows, TabStrip, type Crumb, type ListTabIcon } from './components/TabBar';
 import { TrashView } from './components/TrashView';
 import { EmptyState } from './components/ui';
 import { useHashView, useMediaQuery } from './hooks';
@@ -14,13 +14,14 @@ import { decodeClip } from './lib/clip';
 import { extractPdf } from './lib/pdf';
 import { settings, type UiMode } from './lib/settings';
 import { registerServiceWorker } from './lib/sw-register';
-import { isTypingTarget } from './lib/util';
+import { cx, isTypingTarget } from './lib/util';
 import { AdderProvider, isPdfFile, useAdder } from './store/adder';
 import { LibraryProvider, useLibrary } from './store/library';
 import { SyncProvider } from './store/sync';
 import { ToastProvider, useToast } from './store/toast';
 import { useSearch } from './useSearch';
 import type { ReaderTab, View } from './types';
+import { viewToHash } from './hooks';
 
 const ReaderView = lazy(() => import('./components/ReaderView'));
 const SettingsDialog = lazy(() => import('./components/SettingsDialog'));
@@ -183,6 +184,62 @@ function Shell() {
   const refMap = useMemo(() => new Map(lib.references.map((r) => [r.id, r])), [lib.references]);
   const activeTabState = tabs.find((t) => t.refId === activeTab) ?? null;
 
+  /* ---------- 上一步／下一步（記錄「列表位置 + 開啟中的分頁」） ---------- */
+  type Loc = { view: View; tab: string | null };
+  const locKey = (l: Loc) => `${viewToHash(l.view)}|${l.tab ?? ''}`;
+  const hist = useRef<{ stack: Loc[]; index: number }>({ stack: [], index: -1 });
+  const [, setHistVersion] = useState(0);
+  const currentKey = locKey({ view, tab: activeTab });
+  useEffect(() => {
+    const h = hist.current;
+    const cur = h.stack[h.index];
+    if (cur && locKey(cur) === currentKey) return;
+    h.stack = [...h.stack.slice(0, h.index + 1), { view, tab: activeTab }].slice(-100);
+    h.index = h.stack.length - 1;
+    setHistVersion((v) => v + 1);
+    // view 與 activeTab 都已包含在 currentKey 之中
+  }, [currentKey]);
+
+  const goHistory = (delta: number) => {
+    const h = hist.current;
+    const i = h.index + delta;
+    const loc = h.stack[i];
+    if (!loc) return;
+    h.index = i;
+    setHistVersion((v) => v + 1);
+    navigate(loc.view, true);
+    if (loc.tab && refMap.has(loc.tab)) {
+      const tabId = loc.tab;
+      // 分頁若已關閉，重新開啟
+      setTabs((list) => (list.some((t) => t.refId === tabId) ? list : [...list, { refId: tabId, projectId: loc.view.kind === 'project' ? loc.view.id : null, scrollTop: 0, page: 1 }]));
+      setActiveTab(tabId);
+    } else {
+      setActiveTab(null);
+    }
+  };
+  const canBack = hist.current.index > 0;
+  const canForward = hist.current.index < hist.current.stack.length - 1;
+
+  /* ---------- 分頁列與位置路徑 ---------- */
+  const viewProject = view.kind === 'project' ? lib.projects.find((p) => p.id === view.id) : undefined;
+  const listTab: { label: string; icon: ListTabIcon } =
+    view.kind === 'project'
+      ? { label: viewProject?.name ?? '專案', icon: 'folder' }
+      : view.kind === 'all'
+        ? { label: '全部文獻', icon: 'library' }
+        : view.kind === 'trash'
+          ? { label: '垃圾桶', icon: 'trash' }
+          : { label: '專案庫', icon: 'home' };
+  const showList = (v?: View) => {
+    setActiveTab(null);
+    if (v) navigate(v);
+  };
+  const crumbs: Crumb[] = [{ label: '專案庫', icon: 'home', onClick: () => showList({ kind: 'lobby' }) }];
+  if (view.kind !== 'lobby' && view.kind !== 'ref') crumbs.push({ label: listTab.label, icon: listTab.icon, onClick: () => showList() });
+  if (activeTabState) crumbs.push({ label: refMap.get(activeTabState.refId)?.title ?? '', icon: 'doc' });
+  else if (view.kind === 'lobby' && query.trim()) crumbs.push({ label: `搜尋「${query.trim()}」` });
+  const trashCount = lib.references.length - lib.active.length;
+
   const setMode = (m: UiMode) => {
     setUiMode(m);
     settings.setUiMode(m);
@@ -204,9 +261,6 @@ function Shell() {
     </Suspense>
   );
 
-  const backLabel =
-    view.kind === 'project' ? `返回 ${lib.projects.find((p) => p.id === view.id)?.name ?? '專案'}` : view.kind === 'all' ? '返回總庫' : view.kind === 'trash' ? '返回垃圾桶' : '返回專案庫';
-
   return (
     <AdderProvider onOpen={openRef}>
       <ClipAndDrop
@@ -224,6 +278,20 @@ function Shell() {
         <div className="flex h-dvh flex-col">
           <Header
             ref={searchRef}
+            nav={<NavArrows canBack={canBack} canForward={canForward} onBack={() => goHistory(-1)} onForward={() => goHistory(1)} />}
+            tabs={
+              <TabStrip
+                listLabel={listTab.label}
+                listIcon={listTab.icon}
+                tabs={tabs}
+                active={activeTab}
+                refs={refMap}
+                onActivateList={() => setActiveTab(null)}
+                onActivate={setActiveTab}
+                onClose={closeTab}
+              />
+            }
+            crumbs={<Breadcrumbs items={crumbs} />}
             query={query}
             onQuery={(q) => {
               setQuery(q);
@@ -239,15 +307,6 @@ function Shell() {
             onStorage={() => setDialog('storage')}
             onExtension={() => setDialog('extension')}
             extensionReady={extensionReady}
-          />
-          <TabBar
-            tabs={tabs}
-            active={activeTab}
-            refs={refMap}
-            backLabel={backLabel}
-            onBack={() => setActiveTab(null)}
-            onActivate={setActiveTab}
-            onClose={closeTab}
           />
           <main className="min-h-0 flex-1 overflow-y-auto">
             {activeTabState ? (
@@ -272,6 +331,19 @@ function Shell() {
               <Lobby navigate={navigate} />
             )}
           </main>
+
+          {/* 左下角圓形垃圾桶（閱讀分頁中隱藏，避免遮住 PDF） */}
+          {!activeTabState && (
+            <button
+              className={cx('trash-fab', view.kind === 'trash' && 'trash-fab-active')}
+              onClick={() => showList({ kind: 'trash' })}
+              title={`垃圾桶（${trashCount} 篇）`}
+              aria-label={`垃圾桶，${trashCount} 篇`}
+            >
+              <Trash2 size={18} />
+              {trashCount > 0 && <span className="trash-fab-badge">{trashCount > 99 ? '99+' : trashCount}</span>}
+            </button>
+          )}
         </div>
       )}
       {dialogs}

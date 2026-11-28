@@ -89,6 +89,7 @@ function parseHtml(html: string, url: string): RefDraft {
     url,
     accessDate: todayYmd(),
     snapshotText: text ? text.slice(0, 20000) : undefined,
+    abstract: one('citation_abstract', 'dc.description', 'description', 'og:description') || undefined,
   };
   draft.language = detectLang(title);
   return draft;
@@ -128,7 +129,7 @@ export async function fetchWebMeta(url: string): Promise<WebMetaResult> {
       try {
         const enriched = await fetchDoi(draft.doi);
         return {
-          draft: { ...enriched, url, accessDate: draft.accessDate, snapshotText: draft.snapshotText },
+          draft: { ...enriched, url, accessDate: draft.accessDate, snapshotText: draft.snapshotText, abstract: enriched.abstract ?? draft.abstract },
           complete: true,
         };
       } catch {

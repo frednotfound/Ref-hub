@@ -1,21 +1,24 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { PdfRecord, Project, Reference } from '../types';
+import type { PdfRecord, Project, Reference, ThumbRecord } from '../types';
 
 interface LitlibDB extends DBSchema {
   projects: { key: string; value: Project };
   references: { key: string; value: Reference };
   pdfBlobs: { key: string; value: PdfRecord };
+  /** v2：PDF 第 1 頁縮圖快取（側邊預覽用） */
+  thumbs: { key: string; value: ThumbRecord };
 }
 
 let dbPromise: Promise<IDBPDatabase<LitlibDB>> | null = null;
 
 function getDb(): Promise<IDBPDatabase<LitlibDB>> {
   if (!dbPromise) {
-    dbPromise = openDB<LitlibDB>('litlib_db', 1, {
+    dbPromise = openDB<LitlibDB>('litlib_db', 2, {
       upgrade(db) {
         if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('references')) db.createObjectStore('references', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('pdfBlobs')) db.createObjectStore('pdfBlobs', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('thumbs')) db.createObjectStore('thumbs', { keyPath: 'id' });
       },
     });
   }
@@ -65,10 +68,11 @@ export async function putReferences(items: Reference[]): Promise<void> {
 export async function deleteReferences(ids: string[]): Promise<void> {
   if (!ids.length) return;
   const db = await getDb();
-  const tx = db.transaction(['references', 'pdfBlobs'], 'readwrite');
+  const tx = db.transaction(['references', 'pdfBlobs', 'thumbs'], 'readwrite');
   const refs = tx.objectStore('references');
   const pdfs = tx.objectStore('pdfBlobs');
-  await Promise.all([...ids.flatMap((id) => [refs.delete(id), pdfs.delete(id)]), tx.done]);
+  const thumbs = tx.objectStore('thumbs');
+  await Promise.all([...ids.flatMap((id) => [refs.delete(id), pdfs.delete(id), thumbs.delete(id)]), tx.done]);
 }
 
 export async function getPdf(id: string): Promise<PdfRecord | undefined> {
@@ -83,7 +87,23 @@ export async function putPdf(rec: PdfRecord): Promise<void> {
 
 export async function deletePdf(id: string): Promise<void> {
   const db = await getDb();
-  await db.delete('pdfBlobs', id);
+  const tx = db.transaction(['pdfBlobs', 'thumbs'], 'readwrite');
+  await Promise.all([tx.objectStore('pdfBlobs').delete(id), tx.objectStore('thumbs').delete(id), tx.done]);
+}
+
+export async function getThumb(id: string): Promise<ThumbRecord | undefined> {
+  const db = await getDb();
+  return db.get('thumbs', id);
+}
+
+export async function putThumb(rec: ThumbRecord): Promise<void> {
+  const db = await getDb();
+  await db.put('thumbs', rec);
+}
+
+export async function deleteThumb(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete('thumbs', id);
 }
 
 export interface PdfMeta {
@@ -119,17 +139,20 @@ export async function loadPdfTexts(): Promise<Map<string, string>> {
 export async function replaceLibrary(projects: Project[], references: Reference[]): Promise<void> {
   const db = await getDb();
   const keep = new Set(references.map((r) => r.id));
-  const tx = db.transaction(['projects', 'references', 'pdfBlobs'], 'readwrite');
+  const tx = db.transaction(['projects', 'references', 'pdfBlobs', 'thumbs'], 'readwrite');
   const ps = tx.objectStore('projects');
   const rs = tx.objectStore('references');
   const bs = tx.objectStore('pdfBlobs');
+  const ts = tx.objectStore('thumbs');
   await ps.clear();
   await rs.clear();
   const pdfKeys = await bs.getAllKeys();
+  const thumbKeys = await ts.getAllKeys();
   await Promise.all([
     ...projects.map((p) => ps.put(p)),
     ...references.map((r) => rs.put(r)),
     ...pdfKeys.filter((k) => !keep.has(k)).map((k) => bs.delete(k)),
+    ...thumbKeys.filter((k) => !keep.has(k)).map((k) => ts.delete(k)),
     tx.done,
   ]);
 }

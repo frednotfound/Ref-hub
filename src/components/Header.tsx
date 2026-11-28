@@ -1,9 +1,15 @@
-import { forwardRef, useState } from 'react';
+import { forwardRef, useState, type ReactNode } from 'react';
 import { BookOpen, Cloud, CloudOff, HardDrive, HelpCircle, Puzzle, RefreshCw, Search, Settings, X } from 'lucide-react';
 import { cx } from '../lib/util';
 import { useSync } from '../store/sync';
 
 interface Props {
+  /** 上一步／下一步按鈕 */
+  nav: ReactNode;
+  /** 分頁列 */
+  tabs: ReactNode;
+  /** 第二列左側的位置路徑 */
+  crumbs: ReactNode;
   query: string;
   onQuery: (q: string) => void;
   onFocusSearch: () => void;
@@ -45,25 +51,28 @@ const HELP: Array<[string, string]> = [
 ];
 
 export const Header = forwardRef<HTMLInputElement, Props>(function Header(
-  { query, onQuery, onFocusSearch, scopeLabel, onHome, onSettings, onStorage, onExtension, extensionReady },
+  { nav, tabs, crumbs, query, onQuery, onFocusSearch, scopeLabel, onHome, onSettings, onStorage, onExtension, extensionReady },
   ref,
 ) {
   const [help, setHelp] = useState(false);
   return (
-    <header className="z-30 flex items-center gap-3 border-b border-line bg-surface px-4 py-2.5">
-      <button className="flex shrink-0 items-center gap-2 font-semibold" onClick={onHome}>
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white">
-          <BookOpen size={17} />
-        </span>
-        <span className="hidden sm:inline">LitLib</span>
-      </button>
+    <header className="z-30 shrink-0 border-b border-line bg-chrome">
+      {/* 第一列：Logo、上一步／下一步、分頁、搜尋、工具 */}
+      <div className="flex h-11 items-stretch gap-2 pr-3 pl-3">
+        <button className="flex shrink-0 items-center" onClick={onHome} title="LitLib 專案庫" aria-label="回到專案庫">
+          <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-white">
+            <BookOpen size={15} />
+          </span>
+        </button>
+        <div className="flex items-center">{nav}</div>
+        {tabs}
 
-      <div className="relative mx-auto flex w-full max-w-2xl items-center gap-2 rounded-xl border border-line bg-stone-50 px-3 py-1.5 focus-within:border-brand-500 focus-within:bg-surface focus-within:ring-2 focus-within:ring-brand-100">
+        <div className="relative my-1.5 flex w-64 shrink-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15 xl:w-80">
         <Search size={16} className="shrink-0 text-stone-400" />
         <input
           ref={ref}
           className="input-bare py-0.5 text-sm"
-          placeholder={`搜尋${scopeLabel}（支援 AND／或／-排除）`}
+          placeholder={`搜尋${scopeLabel}…`}
           value={query}
           onFocus={onFocusSearch}
           onChange={(e) => onQuery(e.target.value)}
@@ -80,9 +89,8 @@ export const Header = forwardRef<HTMLInputElement, Props>(function Header(
             <X size={15} />
           </button>
         ) : (
-          <span className="hidden shrink-0 items-center gap-1 sm:flex">
+          <span className="hidden shrink-0 items-center gap-1 xl:flex">
             <kbd className="kbd">/</kbd>
-            <kbd className="kbd">Ctrl K</kbd>
           </span>
         )}
         <button className="text-stone-400 hover:text-ink" aria-label="搜尋語法說明" onClick={() => setHelp((h) => !h)}>
@@ -119,6 +127,10 @@ export const Header = forwardRef<HTMLInputElement, Props>(function Header(
           <Settings size={17} />
         </button>
       </div>
+      </div>
+
+      {/* 第二列：目前位置 */}
+      <div className="flex h-9 items-center border-t border-line bg-surface px-4">{crumbs}</div>
     </header>
   );
 });

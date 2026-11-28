@@ -10,8 +10,8 @@ const PWA = {
   name: 'LitLib 文獻庫',
   shortName: 'LitLib',
   description: '輕量級個人書目與文獻管理（純前端、資料只存在你的裝置）',
-  themeColor: '#4f46e5',
-  backgroundColor: '#fafaf9',
+  themeColor: '#334155',
+  backgroundColor: '#f8fafc',
   /** 這些公開檔案（public/）會被預先快取 */
   publicFiles: ['icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'],
   /** 大型、按需載入的檔案不預先快取（第一次使用時才以 runtime cache 保存） */

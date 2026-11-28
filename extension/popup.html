@@ -5,15 +5,15 @@
     <title>存到 LitLib</title>
     <style>
       :root {
-        --brand: #4f46e5;
-        --brand-dark: #4338ca;
-        --line: #e7e5e4;
-        --muted: #78716c;
-        --ink: #1c1917;
+        --brand: #334155;
+        --brand-dark: #1e293b;
+        --line: #e2e8f0;
+        --muted: #64748b;
+        --ink: #0f172a;
         font-family: 'Inter', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
       }
       * { box-sizing: border-box; }
-      body { margin: 0; width: 360px; color: var(--ink); background: #fafaf9; font-size: 13px; }
+      body { margin: 0; width: 360px; color: var(--ink); background: #f8fafc; font-size: 13px; }
       header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; background: #fff; border-bottom: 1px solid var(--line); }
       header img { width: 22px; height: 22px; border-radius: 6px; }
       header b { flex: 1; font-size: 14px; }
@@ -23,11 +23,11 @@
         width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px;
         font: inherit; color: var(--ink); background: #fff; outline: none;
       }
-      input:focus, textarea:focus, select:focus { border-color: var(--brand); box-shadow: 0 0 0 3px #e0e7ff; }
+      input:focus, textarea:focus, select:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgb(37 99 235 / 0.15); }
       textarea { resize: vertical; min-height: 54px; }
       .meta { display: flex; flex-wrap: wrap; gap: 4px; }
-      .chip { padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: var(--brand-dark); font-size: 11px; }
-      .chip.gray { background: #f5f5f4; color: #57534e; }
+      .chip { padding: 2px 8px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; font-size: 11px; }
+      .chip.gray { background: #f1f5f9; color: #475569; }
       .row { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #44403c; }
       button.primary {
         width: 100%; padding: 10px; border: 0; border-radius: 10px; background: var(--brand); color: #fff;
