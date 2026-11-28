@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "LitLib 文獻擷取小工具",
+  "short_name": "LitLib",
+  "version": "1.0.0",
+  "description": "一鍵擷取目前網頁的標題、網址、DOI、作者與純文字摘要，存入 LitLib 文獻庫（不經過任何伺服器）。",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "存到 LitLib",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "content_scripts": [
+    {
+      "matches": ["https://frednotfound.github.io/*", "http://localhost/*", "http://127.0.0.1/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
