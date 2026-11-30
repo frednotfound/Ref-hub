@@ -9,6 +9,7 @@ import { useSync } from '../store/sync';
 import { useToast } from '../store/toast';
 import type { LibraryFile } from '../types';
 import { Field, Modal } from './ui';
+import { askConfirm } from './ConfirmDialog';
 
 interface Props {
   onClose: () => void;
@@ -45,7 +46,16 @@ export default function SettingsDialog({ onClose, onOpenStorage, onOpenExtension
 
   const doImport = async () => {
     if (!importing) return;
-    if (importMode === 'overwrite' && !confirm('覆蓋會以備份檔取代目前所有專案與文獻（本機 PDF 會保留給仍存在的文獻）。確定嗎？')) return;
+    if (
+      importMode === 'overwrite' &&
+      !(await askConfirm({
+        title: '覆蓋目前的資料？',
+        message: '覆蓋會以備份檔取代目前所有專案與文獻（本機 PDF 會保留給仍存在的文獻）。',
+        confirmLabel: '覆蓋匯入',
+        danger: true,
+      }))
+    )
+      return;
     await lib.importLibrary(importing, importMode);
     toast(importMode === 'merge' ? '已合併匯入' : '已覆蓋匯入', { kind: 'success' });
     setImporting(null);

@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, FolderInput, X } from 'lucide-react';
 import { highlightRanges } from '../lib/search';
 import { cx } from '../lib/util';
 import type { Project, ReadStatus } from '../types';
 
 /* ------------------------------- Modal ------------------------------- */
+
+/** 目前開著的對話框（後開的在最後） */
+const modalStack: number[] = [];
+let modalSeq = 0;
 
 export function Modal({
   open,
@@ -21,32 +25,46 @@ export function Modal({
   footer?: ReactNode;
   size?: 'sm' | 'md' | 'lg' | 'xl';
 }) {
+  const titleId = useId();
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     if (!open) return;
+    // 對話框疊在另一個對話框上時（例如設定裡跳出確認框），Esc 只關最上面那一個
+    const id = ++modalSeq;
+    modalStack.push(id);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && modalStack[modalStack.length - 1] === id) {
         e.stopPropagation();
-        onClose();
+        closeRef.current();
       }
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      modalStack.splice(modalStack.indexOf(id), 1);
+    };
+  }, [open]);
 
   if (!open) return null;
   const width = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-3xl', xl: 'max-w-5xl' }[size];
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <div className="backdrop" onClick={onClose} />
-      <div className={cx('relative z-50 flex max-h-[92dvh] w-full animate-slide-in flex-col rounded-t-2xl bg-surface shadow-2xl sm:rounded-2xl', width)}>
+      <div className={cx('relative z-50 flex max-h-[92dvh] w-full animate-slide-in flex-col rounded-t-xl bg-surface shadow-2xl sm:rounded-xl', width)}>
         <header className="flex items-center gap-3 border-b border-line px-5 py-3.5">
-          <h2 className="flex-1 text-base font-semibold">{title}</h2>
+          <h2 id={titleId} className="flex-1 text-base font-semibold">
+            {title}
+          </h2>
           <button className="btn-icon" aria-label="關閉" onClick={onClose}>
             <X size={18} />
           </button>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</footer>}
+        {footer && (
+          // 手機上對話框貼齊底部，留出 Home 指示條的空間
+          <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">{footer}</footer>
+        )}
       </div>
     </div>
   );

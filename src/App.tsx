@@ -7,6 +7,7 @@ import { ProjectView } from './components/ProjectView';
 import { ReferenceCard } from './components/ReferenceCard';
 import { Breadcrumbs, NavArrows, TabStrip, type Crumb, type ListTabIcon } from './components/TabBar';
 import { TrashView } from './components/TrashView';
+import { ConfirmHost } from './components/ConfirmDialog';
 import { EmptyState } from './components/ui';
 import { useHashView, useMediaQuery } from './hooks';
 import { startBridgeListener } from './lib/bridge';
@@ -359,6 +360,7 @@ function Shell() {
         </div>
       )}
       {dialogs}
+      <ConfirmHost />
     </AdderProvider>
   );
 }

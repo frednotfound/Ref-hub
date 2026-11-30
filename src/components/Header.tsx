@@ -64,13 +64,14 @@ export const Header = forwardRef<HTMLInputElement, Props>(function Header(
           <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-white">
             <BookOpen size={15} />
           </span>
-          <span className="text-[15px] font-semibold tracking-tight text-ink">Ref-Desk</span>
+          {/* 中等寬度時只留圖示，把空間讓給分頁 */}
+          <span className="hidden text-base font-semibold tracking-tight text-ink lg:inline">Ref-Desk</span>
         </button>
         <div className="flex items-center">{nav}</div>
         {tabs}
 
-        <div className="relative my-1.5 flex w-64 shrink-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15 xl:w-80">
-        <Search size={16} className="shrink-0 text-stone-400" />
+        <div className="relative my-1.5 flex w-48 shrink-0 items-center gap-1.5 rounded-md border border-line bg-surface pr-1 pl-2.5 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15 lg:w-64 xl:w-80">
+        <Search size={16} className="shrink-0 text-faint" />
         <input
           ref={ref}
           className="input-bare py-0.5 text-sm"
@@ -87,7 +88,7 @@ export const Header = forwardRef<HTMLInputElement, Props>(function Header(
           }}
         />
         {query ? (
-          <button className="text-stone-400 hover:text-ink" aria-label="清除搜尋" onClick={() => onQuery('')}>
+          <button className="press flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted hover:bg-stone-100 hover:text-ink" aria-label="清除搜尋" onClick={() => onQuery('')}>
             <X size={15} />
           </button>
         ) : (
@@ -95,11 +96,16 @@ export const Header = forwardRef<HTMLInputElement, Props>(function Header(
             <kbd className="kbd">/</kbd>
           </span>
         )}
-        <button className="text-stone-400 hover:text-ink" aria-label="搜尋語法說明" onClick={() => setHelp((h) => !h)}>
+        <button
+          className="press flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted hover:bg-stone-100 hover:text-ink"
+          aria-label="搜尋語法說明"
+          aria-expanded={help}
+          onClick={() => setHelp((h) => !h)}
+        >
           <HelpCircle size={15} />
         </button>
         {help && (
-          <div className="absolute top-full right-0 z-40 mt-2 w-80 animate-slide-in rounded-xl border border-line bg-surface p-3 text-xs shadow-xl" onMouseLeave={() => setHelp(false)}>
+          <div className="absolute top-full right-0 z-40 mt-2 w-80 animate-slide-in rounded-xl border border-line bg-surface p-3 text-xs leading-5 shadow-xl" onMouseLeave={() => setHelp(false)}>
             <p className="mb-2 font-semibold">搜尋語法</p>
             <ul className="space-y-1.5">
               {HELP.map(([ex, desc]) => (

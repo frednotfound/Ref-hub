@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { BookOpen, FolderOpen, Library, Plus } from 'lucide-react';
 import { useLibrary } from '../store/library';
-import { relativeTime } from '../lib/util';
+import { cx, relativeTime } from '../lib/util';
 import type { Project, Reference, View } from '../types';
 
 interface Stats {
@@ -23,6 +23,19 @@ function statsFor(refs: Reference[], since: string): Stats {
   return { total: refs.length, read, cited, last };
 }
 
+/** 卡片標題列：圖示＋名稱＋篇數（總庫卡與專案卡共用，確保兩者對齊） */
+function CardHead({ icon, name, total, accent }: { icon: ReactNode; name: string; total: number; accent?: boolean }) {
+  return (
+    <div className="mb-2 flex items-center gap-2.5">
+      <span className={cx('flex h-7 w-7 shrink-0 items-center justify-center rounded-md', accent ? 'bg-brand-50 text-brand-600' : 'bg-stone-100 text-stone-600')}>
+        {icon}
+      </span>
+      <span className="min-w-0 truncate font-semibold">{name}</span>
+      <span className="ml-auto shrink-0 text-xs text-muted tabular-nums">{total} 篇</span>
+    </div>
+  );
+}
+
 function Progress({ s }: { s: Stats }) {
   const pct = (n: number) => (s.total ? (n / s.total) * 100 : 0);
   return (
@@ -31,11 +44,16 @@ function Progress({ s }: { s: Stats }) {
         <div className="bg-emerald-500" style={{ width: `${pct(s.cited)}%` }} />
         <div className="bg-stone-400" style={{ width: `${pct(s.read - s.cited)}%` }} />
       </div>
-      <div className="mt-2 flex gap-3 text-xs text-muted">
-        <span>
+      {/* 圖例：小圓點顏色對應上方色條 */}
+      <div className="mt-2 flex gap-3 text-xs text-muted tabular-nums">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-stone-400" aria-hidden />
           已讀 {s.read}/{s.total}
         </span>
-        <span>已引用 {s.cited}</span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden />
+          已引用 {s.cited}
+        </span>
       </div>
     </div>
   );
@@ -73,7 +91,7 @@ export function Lobby({ navigate }: { navigate: (v: View) => void }) {
     return (
       <div className="mx-auto grid max-w-6xl gap-4 p-6 sm:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: 6 }, (_, i) => (
-          <div key={i} className="card h-36 p-5">
+          <div key={i} className="card h-44 p-5">
             <div className="skeleton mb-3 h-5 w-1/2" />
             <div className="skeleton mb-6 h-3 w-3/4" />
             <div className="skeleton h-2 w-full" />
@@ -88,7 +106,7 @@ export function Lobby({ navigate }: { navigate: (v: View) => void }) {
       <div className="mb-5 flex items-end justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold">專案庫</h1>
-          <p className="text-sm text-muted">
+          <p className="mt-0.5 text-sm text-muted tabular-nums">
             共 {projects.length} 個專案、{active.length} 篇文獻
           </p>
         </div>
@@ -96,32 +114,25 @@ export function Lobby({ navigate }: { navigate: (v: View) => void }) {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <button className="card-hover flex flex-col p-5 text-left" onClick={() => navigate({ kind: 'all' })}>
-          <div className="mb-3 flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
-              <Library size={17} />
-            </span>
-            <span className="font-semibold">全部文獻總庫</span>
-          </div>
-          <p className="mb-4 flex-1 text-sm text-muted">所有專案共用的文獻池，PDF 只存一份</p>
+          <CardHead icon={<Library size={16} />} name="全部文獻總庫" total={allStats.total} accent />
+          <p className="mb-4 line-clamp-2 min-h-10 flex-1 text-sm text-muted">所有專案共用的文獻池，PDF 只存一份</p>
           <Progress s={allStats} />
+          <p className="mt-2 text-xs text-muted">{allStats.last ? `更新於 ${relativeTime(allStats.last)}` : '\u00a0'}</p>
         </button>
 
         {sorted.map(({ p, s }) => (
           <button key={p.id} className="card-hover flex flex-col p-5 text-left" onClick={() => navigate({ kind: 'project', id: p.id })}>
-            <div className="mb-1 flex items-center gap-2">
-              <FolderOpen size={17} className="shrink-0 text-brand-600" />
-              <span className="truncate font-semibold">{p.name}</span>
-              <span className="ml-auto shrink-0 text-xs text-muted">{s.total} 篇</span>
-            </div>
-            <p className="mb-4 line-clamp-2 min-h-[2.5rem] flex-1 text-sm text-muted">{p.description || '—'}</p>
+            <CardHead icon={<FolderOpen size={16} />} name={p.name} total={s.total} />
+            {/* 沒有描述時留白（不再顯示孤零零的「—」），高度仍與其他卡片對齊 */}
+            <p className="mb-4 line-clamp-2 min-h-10 flex-1 text-sm text-muted">{p.description}</p>
             <Progress s={s} />
-            <p className="mt-2 text-[11px] text-stone-400">更新於 {relativeTime(s.last)}</p>
+            <p className="mt-2 text-xs text-muted">更新於 {relativeTime(s.last)}</p>
           </button>
         ))}
 
         {creating ? (
           <form
-            className="card flex flex-col gap-2 border-brand-200 p-5"
+            className="card flex flex-col gap-2 border-accent/40 p-5"
             onSubmit={(e) => {
               e.preventDefault();
               submit();
@@ -140,7 +151,7 @@ export function Lobby({ navigate }: { navigate: (v: View) => void }) {
           </form>
         ) : (
           <button
-            className="flex min-h-36 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line p-5 text-stone-500 transition hover:border-brand-500 hover:text-brand-600"
+            className="press flex min-h-40 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-stone-300 p-5 text-muted hover:border-accent hover:bg-surface hover:text-accent"
             onClick={() => setCreating(true)}
           >
             <Plus size={22} />
@@ -151,7 +162,7 @@ export function Lobby({ navigate }: { navigate: (v: View) => void }) {
       </div>
 
       {active.length === 0 && (
-        <div className="mt-10 rounded-2xl border border-line bg-surface p-6 text-sm text-muted">
+        <div className="card mt-8 p-5 text-sm leading-6 text-muted">
           <p className="mb-2 flex items-center gap-2 font-medium text-ink">
             <BookOpen size={16} /> 快速開始
           </p>

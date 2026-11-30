@@ -129,7 +129,7 @@ export default function SourcesDialog({ refs, title, onClose }: { refs: Referenc
             {!chosen.length ? (
               <p className="text-sm text-muted">請在左側勾選要輸出的文獻。</p>
             ) : mode === 'apa' ? (
-              <div className="font-serif text-[15px] text-ink" dangerouslySetInnerHTML={{ __html: output.html }} />
+              <div className="font-serif text-base text-ink" dangerouslySetInnerHTML={{ __html: output.html }} />
             ) : (
               <pre className="font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{output.text}</pre>
             )}

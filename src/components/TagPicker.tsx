@@ -24,7 +24,7 @@ export function TagChip({
   const style = colorStyle(tagColorOf(name));
   const cls = cx(
     'inline-flex max-w-full items-center gap-1 rounded-full ring-1 ring-inset',
-    size === 'xs' ? 'px-1.5 py-px text-[11px]' : 'px-2 py-0.5 text-xs',
+    size === 'xs' ? 'px-1.5 py-px text-xs' : 'px-2 py-0.5 text-xs',
     style.chip,
     highlighted && 'ring-2 ring-accent',
   );
@@ -38,8 +38,13 @@ export function TagChip({
       ) : (
         label
       )}
+      {/* 移除鈕：圖示維持小小的，但用看不見的外框把可點範圍放大，比較好按 */}
       {onRemove && (
-        <button className="-mr-0.5 rounded-full opacity-60 hover:opacity-100" aria-label={`移除標籤 ${name}`} onClick={onRemove}>
+        <button
+          className="relative -mr-0.5 flex h-4 w-4 items-center justify-center rounded-full opacity-60 after:absolute after:-inset-1.5 after:content-[''] hover:opacity-100 hover:bg-black/5"
+          aria-label={`移除標籤 ${name}`}
+          onClick={onRemove}
+        >
           <X size={11} />
         </button>
       )}
@@ -194,7 +199,7 @@ export function TagPicker({ tags, onChange, readOnly, onTagClick }: Props) {
                     />
                     <button className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm" onClick={() => toggle(t.name)}>
                       <span className="truncate">{t.name}</span>
-                      <span className="text-xs text-faint">{t.count}</span>
+                      <span className="text-xs text-muted tabular-nums">{t.count}</span>
                       {on && <Check size={14} className="ml-auto text-accent" />}
                     </button>
                   </div>

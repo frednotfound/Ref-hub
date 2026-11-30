@@ -209,7 +209,7 @@ export function PreviewPane({ r, stats, onOpen, onTagClick }: Props) {
           value={r.title}
           multiline
           submitOnEnter
-          className="text-lg leading-snug font-semibold text-ink"
+          className="text-base leading-snug font-semibold text-ink"
           placeholder="（未命名文獻）"
           onSave={(title) => save({ title: title.trim() || '（未命名文獻）' })}
         />
@@ -277,7 +277,7 @@ export function PreviewPane({ r, stats, onOpen, onTagClick }: Props) {
                   key={`doi:${r.id}`}
                   ariaLabel="DOI"
                   value={r.doi ?? ''}
-                  className="font-mono text-[13px]"
+                  className="font-mono text-sm"
                   placeholder="10.xxxx/xxxxx"
                   onSave={(v) => save({ doi: normalizeDoi(v) || undefined })}
                 />

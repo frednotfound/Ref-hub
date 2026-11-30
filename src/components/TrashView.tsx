@@ -4,6 +4,7 @@ import { useLibrary } from '../store/library';
 import { useToast } from '../store/toast';
 import type { View } from '../types';
 import { EmptyState } from './ui';
+import { askConfirm } from './ConfirmDialog';
 
 /** Zotero 式垃圾桶：先標記 deletedAt，永久刪除時才清掉 PDF */
 export function TrashView({ navigate }: { navigate: (v: View) => void }) {
@@ -11,8 +12,14 @@ export function TrashView({ navigate }: { navigate: (v: View) => void }) {
   const toast = useToast();
   const trashed = lib.references.filter((r) => r.deletedAt).sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? ''));
 
-  const purge = (ids: string[]) => {
-    if (!confirm(`永久刪除 ${ids.length} 篇文獻？\n這會同時清除 PDF、引用句與筆記，且無法復原。`)) return;
+  const purge = async (ids: string[]) => {
+    const ok = await askConfirm({
+      title: `永久刪除 ${ids.length} 篇文獻？`,
+      message: '這會同時清除 PDF、引用句與筆記，且無法復原。',
+      confirmLabel: '永久刪除',
+      danger: true,
+    });
+    if (!ok) return;
     void lib.purge(ids).then(() => toast(`已永久刪除 ${ids.length} 篇`, { kind: 'success' }));
   };
 
@@ -28,7 +35,7 @@ export function TrashView({ navigate }: { navigate: (v: View) => void }) {
             <button className="btn-secondary" onClick={() => lib.restore(trashed.map((r) => r.id))}>
               <RotateCcw size={15} /> 全部還原
             </button>
-            <button className="btn-danger" onClick={() => purge(trashed.map((r) => r.id))}>
+            <button className="btn-danger" onClick={() => void purge(trashed.map((r) => r.id))}>
               <Trash2 size={15} /> 清空垃圾桶
             </button>
           </>
@@ -54,7 +61,7 @@ export function TrashView({ navigate }: { navigate: (v: View) => void }) {
               <button className="btn-secondary" onClick={() => lib.restore([r.id])}>
                 <RotateCcw size={14} /> 還原
               </button>
-              <button className="btn-danger" onClick={() => purge([r.id])}>
+              <button className="btn-danger" onClick={() => void purge([r.id])}>
                 永久刪除
               </button>
             </li>

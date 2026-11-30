@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { ChevronLeft, ChevronRight, FileText, FolderOpen, Globe, Home, Library, Trash2, X } from 'lucide-react';
 import { cx } from '../lib/util';
 import type { ReaderTab, Reference } from '../types';
@@ -38,8 +39,13 @@ interface TabStripProps {
 /** 像檔案管理器／Notion 一樣：上方只放分頁；列表本身也是一個分頁 */
 export function TabStrip({ listLabel, listIcon, tabs, active, refs, onActivateList, onActivate, onClose }: TabStripProps) {
   const ListIcon = LIST_ICON[listIcon];
+  // 切換分頁時，把目前的分頁捲到看得見的位置（分頁很多、被擠到右邊時）
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    navRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [active, tabs.length]);
   return (
-    <nav className="tab-scroller" aria-label="分頁" role="tablist">
+    <nav ref={navRef} className="tab-scroller" aria-label="分頁" role="tablist">
       <button role="tab" aria-selected={active === null} className={cx('tab', active === null && 'tab-active')} onClick={onActivateList} title={listLabel}>
         <ListIcon size={14} className="shrink-0" />
         <span className="truncate">{listLabel}</span>
@@ -55,7 +61,8 @@ export function TabStrip({ listLabel, listIcon, tabs, active, refs, onActivateLi
               <span className="truncate">{r?.title ?? '（已刪除）'}</span>
             </button>
             <button
-              className={cx('tab-close', isActive && 'opacity-60')}
+              // 非作用中的分頁：關閉鈕平常不佔位置（標題多留一點空間），滑過或用鍵盤進入時才出現
+              className={cx('tab-close', isActive ? 'opacity-60' : 'hidden group-focus-within:flex group-hover:flex')}
               aria-label="關閉分頁"
               title="關閉分頁（Esc）"
               onClick={() => onClose(t.refId)}

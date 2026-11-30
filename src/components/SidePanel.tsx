@@ -97,7 +97,7 @@ export function SidePanel({ r, projectId, onJump, readOnly, onTagClick }: Props)
     <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-surface">
       {/* 書目摘要 */}
       <div className="border-b border-line px-4 py-4">
-        <p className="mb-1 text-[11px] text-muted">
+        <p className="mb-1 text-xs text-muted">
           {TYPE_LABEL[r.type]} · {r.language === 'zh' ? '中文' : '英文'}
         </p>
         <h2 className="font-semibold leading-snug">{r.title}</h2>
@@ -266,7 +266,7 @@ export function SidePanel({ r, projectId, onJump, readOnly, onTagClick }: Props)
             </label>
           ))}
         </div>
-        {!readOnly && <p className="mt-2 text-[11px] text-muted">欄位可在專案的「比較矩陣」檢視中自訂。</p>}
+        {!readOnly && <p className="mt-2 text-xs text-muted">欄位可在專案的「比較矩陣」檢視中自訂。</p>}
       </Section>
 
       {r.snapshotText && !readOnly && (

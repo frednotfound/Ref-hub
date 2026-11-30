@@ -51,7 +51,7 @@ export function SmartAddBar({ projectId }: { projectId: string | null }) {
           }}
         />
         {hint && (
-          <p className="flex items-center gap-1 truncate pb-0.5 text-[11px] text-brand-700">
+          <p className="flex items-center gap-1 truncate pb-0.5 text-xs text-brand-700">
             <hint.icon size={11} /> {hint.label}
           </p>
         )}

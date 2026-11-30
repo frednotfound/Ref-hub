@@ -10,6 +10,7 @@ import { useSync } from '../store/sync';
 import { useToast } from '../store/toast';
 import type { Attachment, Reference } from '../types';
 import { InlineEditableText } from './InlineEditableText';
+import { askConfirm } from './ConfirmDialog';
 
 /* ========================================================================== */
 /*  摘要（可編輯 + 自動擷取）                                                     */
@@ -100,7 +101,7 @@ export function UrlField({ r, onSave, readOnly }: { r: Reference; onSave: (url: 
             ariaLabel="網址"
             value={r.url ?? ''}
             placeholder="https://"
-            className="text-[13px] break-all text-accent"
+            className="text-sm break-all text-accent"
             onSave={(v) => onSave(v.trim() || undefined)}
           />
         )}
@@ -197,7 +198,8 @@ export function Attachments({ r, readOnly }: { r: Reference; readOnly?: boolean 
   };
 
   const remove = async (a: Attachment) => {
-    if (!confirm(`刪除附件「${a.name}」？雲端上的檔案也會一併刪除。`)) return;
+    const ok = await askConfirm({ title: `刪除附件「${a.name}」？`, message: '雲端上的檔案也會一併刪除。', confirmLabel: '刪除附件', danger: true });
+    if (!ok) return;
     setBusyId(a.id);
     try {
       await deleteAttachmentFile(a.id);
@@ -250,7 +252,7 @@ export function Attachments({ r, readOnly }: { r: Reference; readOnly?: boolean 
               >
                 {a.name}
               </button>
-              <span className="shrink-0 text-xs text-faint tabular-nums">{formatBytes(a.size)}</span>
+              <span className="shrink-0 text-xs text-muted tabular-nums">{formatBytes(a.size)}</span>
               {busy ? (
                 <Loader2 size={14} className="shrink-0 animate-spin text-muted" />
               ) : (
@@ -276,7 +278,7 @@ export function Attachments({ r, readOnly }: { r: Reference; readOnly?: boolean 
             <span className="truncate">上傳中：{u.name}</span>
           </li>
         ))}
-        {signedIn && !list.length && !uploading.length && <li className="px-1.5 text-xs text-faint">尚無附件</li>}
+        {signedIn && !list.length && !uploading.length && <li className="px-1.5 text-xs text-muted">尚無附件</li>}
       </ul>
 
       <input

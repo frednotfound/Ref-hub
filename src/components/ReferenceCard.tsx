@@ -92,7 +92,7 @@ function ReferenceCardBase({ r, terms, snippet, selected, active, hasLocalPdf, p
       )}
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">
-          <Icon size={15} className="mt-0.5 shrink-0 text-stone-400" aria-label={TYPE_LABEL[r.type]} />
+          <Icon size={15} className="mt-0.5 shrink-0 text-faint" aria-label={TYPE_LABEL[r.type]} />
           <h3 className="min-w-0 flex-1 font-medium leading-snug text-ink">
             <Hl text={r.title} terms={terms} />
           </h3>
@@ -104,7 +104,7 @@ function ReferenceCardBase({ r, terms, snippet, selected, active, hasLocalPdf, p
         </p>
         {snippet && (
           <p className="mt-1.5 line-clamp-2 pl-6 text-xs text-stone-500">
-            <span className="mr-1 rounded bg-stone-100 px-1 text-[10px] text-stone-500">{snippet.source}</span>
+            <span className="mr-1 rounded bg-stone-100 px-1 text-stone-600">{snippet.source}</span>
             <Hl text={snippet.text} terms={terms} />
           </p>
         )}
@@ -129,7 +129,7 @@ function ReferenceCardBase({ r, terms, snippet, selected, active, hasLocalPdf, p
             />
           ))}
           {projectNames && projectNames.length > 0 && (
-            <span className="truncate text-[11px] text-stone-400">{projectNames.join('、')}</span>
+            <span className="truncate text-xs text-muted">{projectNames.join('、')}</span>
           )}
           <span className="ml-auto flex items-center gap-0.5 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
             <button className="btn-ghost px-2 py-1 text-xs" title="複製括弧引用" onClick={() => void copy(citeParenthetical(r))}>

@@ -25,6 +25,7 @@ import { PreviewPane } from './PreviewPane';
 import { ReferenceCard } from './ReferenceCard';
 import { SmartAddBar } from './SmartAddBar';
 import { EmptyState, ProjectMenu, SkeletonCard, STATUS_LABEL, STATUS_ORDER } from './ui';
+import { askConfirm } from './ConfirmDialog';
 
 const SourcesDialog = lazy(() => import('./SourcesDialog'));
 
@@ -187,8 +188,14 @@ export function ProjectView({ projectId, query, navigate, openRef, onSearch }: P
                 <button
                   type="button"
                   className="btn-danger ml-auto"
-                  onClick={() => {
-                    if (!confirm(`確定刪除專案「${project.name}」？\n（文獻不會被刪除，仍保留在總庫與其他專案中）`)) return;
+                  onClick={async () => {
+                    const ok = await askConfirm({
+                      title: `確定刪除專案「${project.name}」？`,
+                      message: '（文獻不會被刪除，仍保留在總庫與其他專案中）',
+                      confirmLabel: '刪除專案',
+                      danger: true,
+                    });
+                    if (!ok) return;
                     lib.deleteProject(project.id);
                     navigate({ kind: 'lobby' });
                   }}

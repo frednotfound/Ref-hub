@@ -27,7 +27,7 @@ const AddressBar = () => (
       <span className="h-2 w-2 rounded-full bg-amber-300" />
       <span className="h-2 w-2 rounded-full bg-emerald-300" />
     </div>
-    <div className="rounded bg-stone-100 px-2 py-1 font-mono text-[11px] text-stone-600">chrome://extensions</div>
+    <div className="rounded bg-stone-100 px-2 py-1 font-mono text-xs text-stone-600">chrome://extensions</div>
   </div>
 );
 

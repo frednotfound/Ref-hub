@@ -37,7 +37,7 @@ function MobileRefRow({ r, terms, snippet, onOpen }: { r: Reference; terms: stri
   return (
     <button className="card flex w-full items-start gap-3 p-4 text-left active:bg-stone-50" onClick={onOpen}>
       <div className="min-w-0 flex-1">
-        <p className="text-[15px] leading-snug font-medium">
+        <p className="text-base leading-snug font-medium">
           <Hl text={r.title} terms={terms} />
         </p>
         <p className="mt-1 truncate text-sm text-muted">{[authorsLine(r.authors, r.language, 2), r.year, r.journal || r.siteName].filter(Boolean).join(' · ')}</p>
@@ -49,7 +49,7 @@ function MobileRefRow({ r, terms, snippet, onOpen }: { r: Reference; terms: stri
       </div>
       <div className="flex flex-col items-end gap-2">
         <StatusPill status={r.status} />
-        <ChevronRight size={18} className="text-stone-300" />
+        <ChevronRight size={18} className="text-faint" />
       </div>
     </button>
   );
@@ -146,7 +146,7 @@ function MobileDetail({ r, onBack }: { r: Reference; onBack: () => void }) {
           </div>
         ) : (
           <div className="h-full overflow-y-auto bg-stone-50 p-4">
-            <article className="rounded-xl bg-surface p-5 font-serif text-[16px] leading-8 whitespace-pre-wrap">{r.snapshotText}</article>
+            <article className="rounded-xl bg-surface p-5 font-serif text-base leading-8 whitespace-pre-wrap">{r.snapshotText}</article>
           </div>
         )}
       </div>
@@ -195,7 +195,7 @@ export function MobileApp({ view, navigate, query, setQuery, onDesktop, onSettin
               <ArrowLeft size={20} />
             </button>
           ) : null}
-          <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{project ? project.name : view.kind === 'all' ? '全部文獻' : 'Ref-Desk'}</h1>
+          <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">{project ? project.name : view.kind === 'all' ? '全部文獻' : 'Ref-Desk'}</h1>
           {sync.enabled && (
             <button className="btn-icon h-10 w-10" aria-label="同步" onClick={() => void sync.syncNow()}>
               {sync.status === 'syncing' ? <RefreshCw size={18} className="animate-spin" /> : <Cloud size={18} className={sync.status === 'idle' ? 'text-brand-600' : 'text-amber-600'} />}
@@ -244,10 +244,10 @@ export function MobileApp({ view, navigate, query, setQuery, onDesktop, onSettin
                 <Library size={22} />
               </span>
               <span className="flex-1">
-                <span className="block text-lg font-semibold">全部文獻</span>
+                <span className="block text-base font-semibold">全部文獻</span>
                 <span className="text-sm text-muted">{lib.active.length} 篇</span>
               </span>
-              <ChevronRight className="text-stone-300" />
+              <ChevronRight className="text-faint" />
             </button>
             {lib.projects.map((p) => (
               <button key={p.id} className="card flex w-full items-center gap-4 p-5 text-left active:bg-stone-50" onClick={() => navigate({ kind: 'project', id: p.id })}>
@@ -255,10 +255,10 @@ export function MobileApp({ view, navigate, query, setQuery, onDesktop, onSettin
                   <FolderOpen size={22} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-lg font-semibold">{p.name}</span>
+                  <span className="block truncate text-base font-semibold">{p.name}</span>
                   <span className="text-sm text-muted">{counts.get(p.id) ?? 0} 篇</span>
                 </span>
-                <ChevronRight className="text-stone-300" />
+                <ChevronRight className="text-faint" />
               </button>
             ))}
             {!lib.projects.length && !lib.active.length && (

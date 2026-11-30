@@ -12,6 +12,7 @@ import type { ReaderTab, Reference } from '../types';
 import { QuoteButton, useSelectionPopup, type SelectionInfo } from './selection';
 import { SidePanel } from './SidePanel';
 import { CloudThumb } from './CloudThumb';
+import { askConfirm } from './ConfirmDialog';
 
 const PdfViewer = lazy(() => import('./PdfViewer'));
 
@@ -24,7 +25,7 @@ function SnapshotViewer({ r, onQuote }: { r: Reference; onQuote: (s: SelectionIn
         <Globe size={13} /> 網頁純文字快照{r.accessDate && ` · 擷取於 ${r.accessDate}`}
       </div>
       <div ref={ref} className="relative min-h-0 flex-1 overflow-y-auto px-4 py-6">
-        <article className="mx-auto max-w-2xl rounded-xl bg-surface px-8 py-8 font-serif text-[15px] leading-8 whitespace-pre-wrap shadow-sm">
+        <article className="mx-auto max-w-2xl rounded-xl bg-surface px-8 py-8 font-serif text-base leading-8 whitespace-pre-wrap shadow-sm">
           {r.snapshotText}
         </article>
         {sel && (
@@ -206,11 +207,13 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
           <button
             className="btn-icon h-7 w-7 hover:text-red-600"
             title="移除這台裝置上的 PDF"
-            onClick={() => {
-              const msg = r.cloudPdf
-                ? '移除這台裝置上的 PDF？雲端副本會保留，之後可再下載。'
-                : '移除此文獻的 PDF？（書目、引用句與筆記都會保留）';
-              if (confirm(msg)) void lib.removePdf(r.id);
+            onClick={async () => {
+              const ok = await askConfirm(
+                r.cloudPdf
+                  ? { title: '移除這台裝置上的 PDF？', message: '雲端副本會保留，之後可再下載。', confirmLabel: '移除 PDF', danger: true }
+                  : { title: '移除此文獻的 PDF？', message: '（書目、引用句與筆記都會保留）', confirmLabel: '移除 PDF', danger: true },
+              );
+              if (ok) void lib.removePdf(r.id);
             }}
           >
             <Trash2 size={14} />
