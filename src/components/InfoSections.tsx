@@ -174,7 +174,10 @@ export function Attachments({ r, readOnly }: { r: Reference; readOnly?: boolean 
     try {
       const blob = await downloadAttachment(a.id);
       if (win) {
-        win.location.href = URL.createObjectURL(new Blob([blob], { type: a.mimeType }));
+        const url = URL.createObjectURL(new Blob([blob], { type: a.mimeType }));
+        win.location.href = url;
+        // 新分頁載入需要一點時間，延後釋放
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
       } else {
         downloadBlob(blob, a.name);
       }

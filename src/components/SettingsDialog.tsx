@@ -56,7 +56,12 @@ export default function SettingsDialog({ onClose, onOpenStorage, onOpenExtension
       }))
     )
       return;
-    await lib.importLibrary(importing, importMode);
+    try {
+      await lib.importLibrary(importing, importMode);
+    } catch (err) {
+      toast(`匯入失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
+      return;
+    }
     toast(importMode === 'merge' ? '已合併匯入' : '已覆蓋匯入', { kind: 'success' });
     setImporting(null);
   };

@@ -28,6 +28,7 @@ import { EmptyState, ProjectMenu, SkeletonCard, STATUS_LABEL, STATUS_ORDER } fro
 import { askConfirm } from './ConfirmDialog';
 
 const SourcesDialog = lazy(() => import('./SourcesDialog'));
+const NO_TERMS: string[] = [];
 
 const SORTERS: Record<SortKey, { label: string; fn: (a: Reference, b: Reference) => number }> = {
   updated: { label: '最近更新', fn: (a, b) => b.updatedAt.localeCompare(a.updatedAt) },
@@ -47,7 +48,7 @@ interface Props {
 }
 
 export function ProjectView({ projectId, query, navigate, openRef, onSearch }: Props) {
-  const searchTag = onSearch ? (t: string) => onSearch(`#${t}`) : undefined;
+  const searchTag = useMemo(() => (onSearch ? (t: string) => onSearch(`#${t}`) : undefined), [onSearch]);
   const lib = useLibrary();
   const { pending } = useAdder();
   const toast = useToast();
@@ -86,6 +87,13 @@ export function ProjectView({ projectId, query, navigate, openRef, onSearch }: P
     scoped.forEach((r) => c[r.status]++);
     return c;
   }, [scoped]);
+  const scopedIds = useMemo(() => new Set(scoped.map((r) => r.id)), [scoped]);
+  /** 總庫卡片上的所屬專案名稱；陣列要跨渲染保持同一個，卡片的 memo 才有效 */
+  const namesByRef = useMemo(() => {
+    if (projectId) return null;
+    const names = new Map(lib.projects.map((p) => [p.id, p.name]));
+    return new Map(scoped.map((r) => [r.id, r.projectIds.map((id) => names.get(id) ?? '').filter(Boolean)]));
+  }, [projectId, scoped, lib.projects]);
 
   // 開啟預覽模式時，若尚未選取且有文獻，自動選取第一篇；選取的文獻被刪除或移出專案時取消選取
   useEffect(() => {
@@ -123,6 +131,32 @@ export function ProjectView({ projectId, query, navigate, openRef, onSearch }: P
     return () => window.removeEventListener('keydown', onKey);
   }, [preview, previewId, visible, selectPreview]);
 
+  /* ---------- 卡片回呼（保持穩定，避免整個列表跟著重畫） ---------- */
+  const { trash, restore, updateReference } = lib;
+  const clear = useCallback(() => setSelected(new Set()), []);
+  const toggle = useCallback(
+    (r: Reference) =>
+      setSelected((s) => {
+        const n = new Set(s);
+        if (n.has(r.id)) n.delete(r.id);
+        else n.add(r.id);
+        return n;
+      }),
+    [],
+  );
+  const trashWithUndo = useCallback(
+    (targets: string[]) => {
+      trash(targets);
+      clear();
+      toast(`已將 ${targets.length} 篇移到垃圾桶`, { action: { label: '復原', run: () => restore(targets) } });
+    },
+    [trash, restore, clear, toast],
+  );
+  const handlePreview = useCallback((r: Reference) => selectPreview(r.id), [selectPreview]);
+  const handleOpen = useCallback((r: Reference) => openRef(r.id, projectId), [openRef, projectId]);
+  const handleStatus = useCallback((r: Reference, s: ReadStatus) => void updateReference(r.id, { status: s }), [updateReference]);
+  const handleDelete = useCallback((r: Reference) => trashWithUndo([r.id]), [trashWithUndo]);
+
   const togglePreview = () => {
     const next = !previewPref;
     setPreviewPref(next);
@@ -143,22 +177,8 @@ export function ProjectView({ projectId, query, navigate, openRef, onSearch }: P
     );
   }
 
-  const ids = [...selected].filter((id) => scoped.some((r) => r.id === id));
+  const ids = [...selected].filter((id) => scopedIds.has(id));
   const allSelected = visible.length > 0 && visible.every((r) => selected.has(r.id));
-  const clear = () => setSelected(new Set());
-  const toggle = (id: string) =>
-    setSelected((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
-
-  const trashWithUndo = (targets: string[]) => {
-    lib.trash(targets);
-    clear();
-    toast(`已將 ${targets.length} 篇移到垃圾桶`, { action: { label: '復原', run: () => lib.restore(targets) } });
-  };
 
   const listColumn = (
     <div className={cx('px-4 py-5 sm:px-6', !preview && 'mx-auto max-w-5xl')}>
@@ -369,17 +389,17 @@ export function ProjectView({ projectId, query, navigate, openRef, onSearch }: P
             <ReferenceCard
               key={r.id}
               r={r}
-              terms={search?.terms ?? []}
+              terms={search?.terms ?? NO_TERMS}
               snippet={search?.snippets.get(r.id)}
               selected={selected.has(r.id)}
               active={preview && previewId === r.id}
               hasLocalPdf={lib.pdfIds.has(r.id)}
-              projectNames={projectId ? undefined : r.projectIds.map(projectName).filter(Boolean)}
-              onToggleSelect={() => toggle(r.id)}
-              onPreview={preview ? () => selectPreview(r.id) : undefined}
-              onOpen={() => openRef(r.id, projectId)}
-              onStatus={(s) => lib.updateReference(r.id, { status: s })}
-              onDelete={() => trashWithUndo([r.id])}
+              projectNames={namesByRef?.get(r.id)}
+              onToggleSelect={toggle}
+              onPreview={preview ? handlePreview : undefined}
+              onOpen={handleOpen}
+              onStatus={handleStatus}
+              onDelete={handleDelete}
               onTagClick={searchTag}
             />
           ))}

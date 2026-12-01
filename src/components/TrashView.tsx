@@ -20,7 +20,10 @@ export function TrashView({ navigate }: { navigate: (v: View) => void }) {
       danger: true,
     });
     if (!ok) return;
-    void lib.purge(ids).then(() => toast(`已永久刪除 ${ids.length} 篇`, { kind: 'success' }));
+    void lib.purge(ids).then(
+      () => toast(`已永久刪除 ${ids.length} 篇`, { kind: 'success' }),
+      (err) => toast(`永久刪除失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' }),
+    );
   };
 
   return (

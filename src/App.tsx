@@ -9,7 +9,7 @@ import { Breadcrumbs, NavArrows, TabStrip, type Crumb, type ListTabIcon } from '
 import { TrashView } from './components/TrashView';
 import { ConfirmHost } from './components/ConfirmDialog';
 import { EmptyState } from './components/ui';
-import { useHashView, useMediaQuery } from './hooks';
+import { useHashView, useMediaQuery, viewToHash } from './hooks';
 import { startBridgeListener } from './lib/bridge';
 import { decodeClip } from './lib/clip';
 import { extractPdf } from './lib/pdf';
@@ -22,8 +22,7 @@ import { SyncProvider } from './store/sync';
 import { CloudPdfProvider } from './store/cloudPdf';
 import { ToastProvider, useToast } from './store/toast';
 import { useSearch } from './useSearch';
-import type { ReaderTab, View } from './types';
-import { viewToHash } from './hooks';
+import type { ReadStatus, ReaderTab, Reference, View } from './types';
 
 const ReaderView = lazy(() => import('./components/ReaderView'));
 const SettingsDialog = lazy(() => import('./components/SettingsDialog'));
@@ -31,6 +30,7 @@ const StorageDialog = lazy(() => import('./components/StorageDialog'));
 const ExtensionDialog = lazy(() => import('./components/ExtensionDialog'));
 
 type DialogKind = 'settings' | 'storage' | 'extension' | null;
+const NO_TERMS: string[] = [];
 
 export default function App() {
   return (
@@ -167,7 +167,12 @@ function Shell() {
         } catch {
           text = undefined;
         }
-        await attachPdf(docId, blob, undefined, text);
+        try {
+          await attachPdf(docId, blob, undefined, text);
+        } catch (err) {
+          toast(`套用 PDF-editor 的 PDF 失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
+          return;
+        }
         toast('已套用 PDF-editor 編輯後的 PDF', { kind: 'success' });
       }),
     [attachPdf, toast],
@@ -301,7 +306,6 @@ function Shell() {
               setQuery(q);
               if (q && activeTab) setActiveTab(null);
             }}
-            onFocusSearch={() => undefined}
             scopeLabel={view.kind === 'project' ? '此專案' : '全部文獻'}
             onHome={() => {
               setActiveTab(null);
@@ -371,7 +375,15 @@ function GlobalResults({ query, openRef, onSearch }: { query: string; openRef: (
   const lib = useLibrary();
   const search = useSearch(lib.active, query);
   const list = search ? lib.active.filter((r) => search.ids.has(r.id)) : [];
-  const projectName = (id: string) => lib.projects.find((p) => p.id === id)?.name ?? '';
+  /** 陣列要跨渲染保持同一個，卡片的 memo 才有效 */
+  const namesByRef = useMemo(() => {
+    const names = new Map(lib.projects.map((p) => [p.id, p.name]));
+    return new Map(lib.active.map((r) => [r.id, r.projectIds.map((id) => names.get(id) ?? '').filter(Boolean)]));
+  }, [lib.active, lib.projects]);
+  const { updateReference } = lib;
+  const handleOpen = useCallback((r: Reference) => openRef(r.id, r.projectIds[0] ?? null), [openRef]);
+  const handleStatus = useCallback((r: Reference, s: ReadStatus) => void updateReference(r.id, { status: s }), [updateReference]);
+  const handleTag = useCallback((t: string) => onSearch(`#${t}`), [onSearch]);
   return (
     <div className="mx-auto max-w-5xl space-y-2.5 px-4 py-5 sm:px-6">
       <p className="text-sm text-muted tabular-nums">在全部文獻中找到 {list.length} 篇</p>
@@ -379,13 +391,13 @@ function GlobalResults({ query, openRef, onSearch }: { query: string; openRef: (
         <ReferenceCard
           key={r.id}
           r={r}
-          terms={search?.terms ?? []}
+          terms={search?.terms ?? NO_TERMS}
           snippet={search?.snippets.get(r.id)}
           hasLocalPdf={lib.pdfIds.has(r.id)}
-          projectNames={r.projectIds.map(projectName).filter(Boolean)}
-          onOpen={() => openRef(r.id, r.projectIds[0] ?? null)}
-          onStatus={(s) => lib.updateReference(r.id, { status: s })}
-          onTagClick={(t) => onSearch(`#${t}`)}
+          projectNames={namesByRef.get(r.id)}
+          onOpen={handleOpen}
+          onStatus={handleStatus}
+          onTagClick={handleTag}
         />
       ))}
       {!list.length && (
@@ -468,7 +480,10 @@ function ClipAndDrop({
       }
       // 閱讀器中且該文獻尚無 PDF → 直接附加
       if (activeRefId && !lib.pdfIds.has(activeRefId) && files.length === 1) {
-        void lib.attachPdf(activeRefId, files[0], files[0].name).then(() => toast('已附加 PDF', { kind: 'success' }));
+        void lib.attachPdf(activeRefId, files[0], files[0].name).then(
+          () => toast('已附加 PDF', { kind: 'success' }),
+          (err) => toast(`附加 PDF 失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' }),
+        );
         return;
       }
       if (view.kind === 'lobby' || view.kind === 'trash') navigate({ kind: 'all' });

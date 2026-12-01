@@ -76,7 +76,7 @@ export function SidePanel({ r, projectId, onJump, readOnly, onTagClick }: Props)
     if (fromProject) return fromProject;
     const union = new Set<string>();
     r.projectIds.forEach((id) => lib.projects.find((p) => p.id === id)?.matrixFields?.forEach((f) => union.add(f)));
-    const list = union.size ? [...union] : DEFAULT_MATRIX_FIELDS;
+    const list = union.size ? [...union] : [...DEFAULT_MATRIX_FIELDS];
     Object.keys(r.matrix).forEach((k) => {
       if (!list.includes(k) && r.matrix[k]) list.push(k);
     });
@@ -114,14 +114,12 @@ export function SidePanel({ r, projectId, onJump, readOnly, onTagClick }: Props)
           </p>
         )}
         {!readOnly && (
-          <>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <StatusSegment value={r.status} onChange={(s) => update({ status: s })} />
-              <button className="btn-ghost px-2 py-1 text-xs" onClick={() => setDrawer(true)}>
-                <Settings2 size={13} /> 書目資料
-              </button>
-            </div>
-          </>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <StatusSegment value={r.status} onChange={(s) => update({ status: s })} />
+            <button className="btn-ghost px-2 py-1 text-xs" onClick={() => setDrawer(true)}>
+              <Settings2 size={13} /> 書目資料
+            </button>
+          </div>
         )}
         <div className="mt-2.5">
           <TagPicker tags={r.tags} readOnly={readOnly} onChange={(tags) => void update({ tags })} onTagClick={onTagClick} />

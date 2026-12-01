@@ -73,12 +73,17 @@ function MobileDetail({ r, onBack }: { r: Reference; onBack: () => void }) {
   const busy = cloud.downloading.has(r.id);
   const [pane, setPane] = useState<'notes' | 'doc'>('notes');
   const [blob, setBlob] = useState<Blob | null>(null);
+  const [failed, setFailed] = useState(false);
   const [jump, setJump] = useState<{ page: number; nonce: number }>();
   const link = linkOf(r);
 
   useEffect(() => {
-    if (pane === 'doc' && hasLocal && !blob) void lib.getPdf(r.id).then((x) => setBlob(x?.blob ?? null));
-  }, [pane, hasLocal, blob, lib, r.id]);
+    if (pane !== 'doc' || !hasLocal || blob || failed) return;
+    lib.getPdf(r.id).then(
+      (x) => (x?.blob ? setBlob(x.blob) : setFailed(true)),
+      () => setFailed(true),
+    );
+  }, [pane, hasLocal, blob, failed, lib, r.id]);
 
   const copy = async (t: string) => {
     await copyText(t);
@@ -139,6 +144,8 @@ function MobileDetail({ r, onBack }: { r: Reference; onBack: () => void }) {
                 }}
               />
             </Suspense>
+          ) : failed ? (
+            <p className="p-8 text-center text-sm text-muted">無法讀取 PDF</p>
           ) : (
             <MobileLoading />
           )

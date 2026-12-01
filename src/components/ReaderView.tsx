@@ -166,7 +166,10 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
       toast('只支援 PDF 檔案', { kind: 'error' });
       return;
     }
-    void lib.attachPdf(r.id, f, f.name).then(() => toast('已附加 PDF', { kind: 'success' }));
+    void lib.attachPdf(r.id, f, f.name).then(
+      () => toast('已附加 PDF', { kind: 'success' }),
+      (err) => toast(`附加 PDF 失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' }),
+    );
   };
 
   const startDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -175,17 +178,28 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
     e.currentTarget.setPointerCapture(e.pointerId);
     const rect = host.getBoundingClientRect();
     let latest = ratio;
+    let frame = 0;
+    // 每個畫格最多更新一次欄寬，避免每次滑鼠移動都重畫整個閱讀器
     const move = (ev: PointerEvent) => {
       latest = clamp((ev.clientX - rect.left) / rect.width, 0.25, 0.8);
-      setRatio(latest);
+      if (!frame) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          setRatio(latest);
+        });
+      }
     };
     const up = () => {
+      cancelAnimationFrame(frame);
+      setRatio(latest);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
       settings.setSplit(latest);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   };
 
   const docPane = (
@@ -213,7 +227,8 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
                   ? { title: '移除這台裝置上的 PDF？', message: '雲端副本會保留，之後可再下載。', confirmLabel: '移除 PDF', danger: true }
                   : { title: '移除此文獻的 PDF？', message: '（書目、引用句與筆記都會保留）', confirmLabel: '移除 PDF', danger: true },
               );
-              if (ok) void lib.removePdf(r.id);
+              if (!ok) return;
+              void lib.removePdf(r.id).catch((err) => toast(`移除 PDF 失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' }));
             }}
           >
             <Trash2 size={14} />

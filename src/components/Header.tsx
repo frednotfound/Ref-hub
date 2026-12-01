@@ -12,7 +12,6 @@ interface Props {
   crumbs: ReactNode;
   query: string;
   onQuery: (q: string) => void;
-  onFocusSearch: () => void;
   scopeLabel: string;
   onHome: () => void;
   onSettings: () => void;
@@ -52,7 +51,7 @@ const HELP: Array<[string, string]> = [
 ];
 
 export const Header = forwardRef<HTMLInputElement, Props>(function Header(
-  { nav, tabs, crumbs, query, onQuery, onFocusSearch, scopeLabel, onHome, onSettings, onStorage, onExtension, extensionReady },
+  { nav, tabs, crumbs, query, onQuery, scopeLabel, onHome, onSettings, onStorage, onExtension, extensionReady },
   ref,
 ) {
   const [help, setHelp] = useState(false);
@@ -80,7 +79,6 @@ export const Header = forwardRef<HTMLInputElement, Props>(function Header(
           enterKeyHint="search"
           placeholder={`搜尋${scopeLabel}…`}
           value={query}
-          onFocus={onFocusSearch}
           onChange={(e) => onQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {

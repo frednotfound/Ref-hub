@@ -27,12 +27,13 @@ interface Props {
   active?: boolean;
   hasLocalPdf: boolean;
   projectNames?: string[];
-  onToggleSelect?: () => void;
+  // 回呼都收文獻本身，呼叫端才能傳同一個函式給每張卡片，memo 才不會失效
+  onToggleSelect?: (r: Reference) => void;
   /** 提供時：點一下 = 預覽、點兩下 = 開啟分頁；未提供時點一下就開啟分頁 */
-  onPreview?: () => void;
-  onOpen: () => void;
-  onStatus: (s: ReadStatus) => void;
-  onDelete?: () => void;
+  onPreview?: (r: Reference) => void;
+  onOpen: (r: Reference) => void;
+  onStatus: (r: Reference, s: ReadStatus) => void;
+  onDelete?: (r: Reference) => void;
   /** 點標籤時（搜尋該標籤） */
   onTagClick?: (tag: string) => void;
 }
@@ -56,12 +57,12 @@ function ReferenceCardBase({ r, terms, snippet, selected, active, hasLocalPdf, p
 
   const onClick = (e: MouseEvent) => {
     if (isInteractive(e.target)) return;
-    (onPreview ?? onOpen)();
+    (onPreview ?? onOpen)(r);
   };
   const onDoubleClick = (e: MouseEvent) => {
     if (!onPreview || isInteractive(e.target)) return;
     window.getSelection()?.removeAllRanges();
-    onOpen();
+    onOpen(r);
   };
 
   return (
@@ -72,7 +73,7 @@ function ReferenceCardBase({ r, terms, snippet, selected, active, hasLocalPdf, p
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !isInteractive(e.target)) onOpen();
+        if (e.key === 'Enter' && !isInteractive(e.target)) onOpen(r);
       }}
       className={cx(
         'ref-card group flex cursor-pointer gap-3 p-4',
@@ -87,7 +88,7 @@ function ReferenceCardBase({ r, terms, snippet, selected, active, hasLocalPdf, p
           aria-label="選取"
           className="mt-1 h-4 w-4 shrink-0 accent-brand-600"
           checked={Boolean(selected)}
-          onChange={onToggleSelect}
+          onChange={() => onToggleSelect(r)}
         />
       )}
       <div className="min-w-0 flex-1">
@@ -96,7 +97,7 @@ function ReferenceCardBase({ r, terms, snippet, selected, active, hasLocalPdf, p
           <h3 className="min-w-0 flex-1 font-medium leading-snug text-ink">
             <Hl text={r.title} terms={terms} />
           </h3>
-          <StatusPill status={r.status} onClick={() => onStatus(nextStatus)} />
+          <StatusPill status={r.status} onClick={() => onStatus(r, nextStatus)} />
         </div>
         <p className="mt-1 truncate pl-6 text-sm text-stone-600">
           <Hl text={authorsLine(r.authors, r.language) || '（無作者）'} terms={terms} />
@@ -144,7 +145,7 @@ function ReferenceCardBase({ r, terms, snippet, selected, active, hasLocalPdf, p
               </a>
             )}
             {onDelete && (
-              <button className="btn-icon hover:text-red-600" title="移到垃圾桶" aria-label="移到垃圾桶" onClick={onDelete}>
+              <button className="btn-icon hover:text-red-600" title="移到垃圾桶" aria-label="移到垃圾桶" onClick={() => onDelete(r)}>
                 <Trash2 size={15} />
               </button>
             )}
