@@ -374,7 +374,7 @@ function GlobalResults({ query, openRef, onSearch }: { query: string; openRef: (
   const projectName = (id: string) => lib.projects.find((p) => p.id === id)?.name ?? '';
   return (
     <div className="mx-auto max-w-5xl space-y-2.5 px-4 py-5 sm:px-6">
-      <p className="text-sm text-muted">在全部文獻中找到 {list.length} 篇</p>
+      <p className="text-sm text-muted tabular-nums">在全部文獻中找到 {list.length} 篇</p>
       {list.map((r) => (
         <ReferenceCard
           key={r.id}
@@ -388,7 +388,11 @@ function GlobalResults({ query, openRef, onSearch }: { query: string; openRef: (
           onTagClick={(t) => onSearch(`#${t}`)}
         />
       ))}
-      {!list.length && <EmptyState icon={<Search size={20} />} title="沒有符合的文獻" />}
+      {!list.length && (
+        <EmptyState icon={<Search size={20} />} title="沒有符合的文獻">
+          試試 <code>OR</code>／<code>或</code> 放寬條件，或移除 <code>-排除詞</code>
+        </EmptyState>
+      )}
     </div>
   );
 }

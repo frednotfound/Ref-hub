@@ -90,7 +90,7 @@ export function MatrixTable({ project, refs, onOpen }: { project: Project | null
                   <span className="flex items-center gap-1">
                     {f}
                     {project && (
-                      <span className="ml-auto flex opacity-0 transition group-hover:opacity-100">
+                      <span className="ml-auto flex opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100">
                         <button
                           className="rounded px-1 hover:bg-stone-200"
                           title="往左移"
@@ -135,7 +135,7 @@ export function MatrixTable({ project, refs, onOpen }: { project: Project | null
             ))}
           </tbody>
         </table>
-        {!refs.length && <p className="p-6 text-center text-sm text-muted">沒有文獻</p>}
+        {!refs.length && <p className="p-6 text-center text-sm text-muted">沒有文獻。切回清單檢視，在上方貼上 DOI 或網址即可加入。</p>}
       </div>
     </div>
   );

@@ -68,12 +68,17 @@
   /* 動態：短而順，不搶戲 */
   --default-transition-duration: 150ms;
   --default-transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --shadow-xs: 0 1px 2px rgb(15 23 42 / 0.04);
-  --shadow-sm: 0 1px 3px rgb(15 23 42 / 0.06), 0 1px 2px rgb(15 23 42 / 0.03);
-  --shadow-md: 0 4px 12px rgb(15 23 42 / 0.08);
-  --shadow-lg: 0 8px 24px rgb(15 23 42 / 0.1);
-  --shadow-xl: 0 12px 32px rgb(15 23 42 / 0.12);
-  --shadow-2xl: 0 16px 48px rgb(15 23 42 / 0.16);
+  /* 陰影只留 2 級：
+     第 1 級（xs／sm）＝貼在頁面上的按鈕、卡片，幾乎看不出來；
+     第 2 級（md 以上）＝浮在上面的選單、對話框、提示，柔和的大範圍陰影 */
+  --shadow-1: 0 1px 2px rgb(15 23 42 / 0.05), 0 1px 1px rgb(15 23 42 / 0.03);
+  --shadow-2: 0 12px 32px -12px rgb(15 23 42 / 0.22), 0 2px 6px rgb(15 23 42 / 0.05);
+  --shadow-xs: var(--shadow-1);
+  --shadow-sm: var(--shadow-1);
+  --shadow-md: var(--shadow-2);
+  --shadow-lg: var(--shadow-2);
+  --shadow-xl: var(--shadow-2);
+  --shadow-2xl: var(--shadow-2);
 
   --animate-shimmer: shimmer 1.4s ease-in-out infinite;
   --animate-slide-in: slide-in 0.14s ease-out;
@@ -111,6 +116,30 @@
   }
   ::selection {
     background: rgb(37 99 235 / 0.18);
+  }
+  /* 標題換行時左右平均，不會最後一行只剩一兩個字；段落避免孤字 */
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p,
+  li {
+    text-wrap: pretty;
+  }
+  /* 搜尋框：隱藏瀏覽器內建的「×」，只留網站自己的清除鈕（避免出現兩個） */
+  input[type='search']::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    display: none;
+  }
+  /* 下拉選單：拿掉各瀏覽器不一樣的原生外觀，統一成細線箭頭 */
+  select {
+    appearance: none;
+    padding-right: 1.75rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.5rem center;
+    cursor: pointer;
   }
   :focus-visible {
     outline: 2px solid var(--color-accent);
@@ -170,6 +199,10 @@
   .input {
     @apply w-full rounded-md border border-line bg-surface px-3 py-2 text-sm outline-none transition
       placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15;
+  }
+  /* 下拉選單右側留空間給箭頭 */
+  select.input {
+    padding-right: 1.75rem;
   }
   .input-bare {
     @apply w-full bg-transparent outline-none placeholder:text-faint;
@@ -277,7 +310,7 @@
 
   /* ---- 其他 ---- */
   .skeleton {
-    background: linear-gradient(90deg, #eef2f6 0px, #f8fafc 80px, #eef2f6 160px);
+    background: linear-gradient(90deg, var(--color-stone-100) 0px, var(--color-stone-50) 80px, var(--color-stone-100) 160px);
     background-size: 800px 100%;
     @apply animate-shimmer rounded-md;
   }
@@ -301,6 +334,48 @@
   }
   .backdrop {
     @apply fixed inset-0 z-40 animate-fade-in bg-stone-900/20;
+  }
+}
+
+/* ========================================================================== */
+/*  手機（觸控、窄螢幕）：所有按鈕至少 44px 高，手指比較好按                      */
+/* ========================================================================== */
+@media (pointer: coarse) and (max-width: 767px) {
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .btn-danger {
+    min-height: 44px;
+  }
+  .btn-icon {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* ========================================================================== */
+/*  列印：只留內容，拿掉頂部工具列、浮動按鈕與提示                               */
+/* ========================================================================== */
+@media print {
+  body {
+    background: #fff;
+  }
+  header,
+  .trash-fab,
+  .toast-stack,
+  .backdrop {
+    display: none !important;
+  }
+  #root,
+  .h-dvh,
+  main {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .ref-card,
+  .card {
+    break-inside: avoid;
   }
 }
 

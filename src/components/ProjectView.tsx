@@ -266,7 +266,8 @@ export function ProjectView({ projectId, query, navigate, openRef, onSearch }: P
           </span>
         )}
         <select
-          className="ml-auto rounded-lg border border-line bg-surface px-2 py-1 text-xs"
+          className="press ml-auto h-8 rounded-md border border-line bg-surface pr-7 pl-2.5 text-xs text-stone-600 hover:border-stone-300"
+          aria-label="排序方式"
           value={sort}
           onChange={(e) => {
             const v = e.target.value as SortKey;

@@ -33,6 +33,10 @@ export function SmartAddBar({ projectId }: { projectId: string | null }) {
       <div className="min-w-0 flex-1">
         <input
           className="input-bare py-1.5 text-sm"
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          enterKeyHint="go"
           placeholder="貼上 DOI、網址或標題，按 Enter 新增；也可把 PDF 拖進視窗"
           value={value}
           onChange={(e) => setValue(e.target.value)}
@@ -57,7 +61,7 @@ export function SmartAddBar({ projectId }: { projectId: string | null }) {
         )}
       </div>
       {value.trim() ? (
-        <button className="btn-primary shrink-0" onClick={submit}>
+        <button className="btn-secondary shrink-0 text-accent" onClick={submit}>
           <CornerDownLeft size={15} /> 新增
         </button>
       ) : (

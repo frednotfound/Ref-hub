@@ -75,6 +75,9 @@ export const Header = forwardRef<HTMLInputElement, Props>(function Header(
         <input
           ref={ref}
           className="input-bare py-0.5 text-sm"
+          autoComplete="off"
+          spellCheck={false}
+          enterKeyHint="search"
           placeholder={`搜尋${scopeLabel}…`}
           value={query}
           onFocus={onFocusSearch}

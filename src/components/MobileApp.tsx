@@ -55,6 +55,14 @@ function MobileRefRow({ r, terms, snippet, onOpen }: { r: Reference; terms: stri
   );
 }
 
+function MobileLoading() {
+  return (
+    <div className="flex items-center justify-center gap-2 p-8 text-sm text-muted" role="status">
+      <Loader2 size={16} className="animate-spin" /> 載入中…
+    </div>
+  );
+}
+
 function MobileDetail({ r, onBack }: { r: Reference; onBack: () => void }) {
   const lib = useLibrary();
   const toast = useToast();
@@ -80,30 +88,30 @@ function MobileDetail({ r, onBack }: { r: Reference; onBack: () => void }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 border-b border-line bg-surface px-2 py-2">
-        <button className="btn-icon h-10 w-10" aria-label="返回" onClick={onBack}>
+        <button className="btn-icon h-11 w-11" aria-label="返回" onClick={onBack}>
           <ArrowLeft size={20} />
         </button>
         <p className="min-w-0 flex-1 truncate text-sm font-medium">{r.title}</p>
       </div>
       <div className="grid grid-cols-2 gap-2 border-b border-line bg-surface p-3">
         {link ? (
-          <a className="btn-primary col-span-2 py-3 text-base" href={link} target="_blank" rel="noreferrer">
+          <a className="btn-primary col-span-2 h-12 text-base" href={link} target="_blank" rel="noreferrer">
             <ExternalLink size={18} /> 開啟原文{r.doi ? '（DOI）' : ''}
           </a>
         ) : null}
-        <button className="btn-secondary py-2.5" onClick={() => void copy(citeParenthetical(r))}>
+        <button className="btn-secondary h-11" onClick={() => void copy(citeParenthetical(r))}>
           <ClipboardCopy size={15} /> 括弧引用
         </button>
-        <button className="btn-secondary py-2.5" onClick={() => void copy(citeNarrative(r))}>
+        <button className="btn-secondary h-11" onClick={() => void copy(citeNarrative(r))}>
           <ClipboardCopy size={15} /> 敘述引用
         </button>
       </div>
       {hasDoc && (
         <div className="grid grid-cols-2 border-b border-line bg-surface p-1">
-          <button className={cx('btn py-2', pane === 'notes' ? 'bg-brand-50 text-brand-700' : 'text-stone-500')} onClick={() => setPane('notes')}>
+          <button className={cx('btn h-11', pane === 'notes' ? 'bg-brand-50 text-brand-700' : 'text-stone-500')} onClick={() => setPane('notes')}>
             <NotebookPen size={15} /> 筆記
           </button>
-          <button className={cx('btn py-2', pane === 'doc' ? 'bg-brand-50 text-brand-700' : 'text-stone-500')} onClick={() => setPane('doc')}>
+          <button className={cx('btn h-11', pane === 'doc' ? 'bg-brand-50 text-brand-700' : 'text-stone-500')} onClick={() => setPane('doc')}>
             <FileText size={15} /> {hasLocal || inCloud ? 'PDF' : '快照'}
           </button>
         </div>
@@ -121,7 +129,7 @@ function MobileDetail({ r, onBack }: { r: Reference; onBack: () => void }) {
           />
         ) : hasLocal ? (
           blob ? (
-            <Suspense fallback={<div className="p-8 text-center text-muted">載入中…</div>}>
+            <Suspense fallback={<MobileLoading />}>
               <PdfViewer
                 blob={blob}
                 jump={jump}
@@ -132,7 +140,7 @@ function MobileDetail({ r, onBack }: { r: Reference; onBack: () => void }) {
               />
             </Suspense>
           ) : (
-            <div className="p-8 text-center text-muted">載入中…</div>
+            <MobileLoading />
           )
         ) : inCloud && r.cloudPdf ? (
           // 先看縮圖，點了才下載完整 PDF
@@ -191,22 +199,22 @@ export function MobileApp({ view, navigate, query, setQuery, onDesktop, onSettin
       <header className="sticky top-0 z-20 border-b border-line bg-surface/95 px-4 pt-[max(env(safe-area-inset-top),12px)] pb-3 backdrop-blur">
         <div className="mb-3 flex items-center gap-2">
           {showList && !search ? (
-            <button className="btn-icon -ml-2 h-10 w-10" aria-label="返回" onClick={() => navigate({ kind: 'lobby' })}>
+            <button className="btn-icon -ml-2 h-11 w-11" aria-label="返回" onClick={() => navigate({ kind: 'lobby' })}>
               <ArrowLeft size={20} />
             </button>
           ) : null}
           <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">{project ? project.name : view.kind === 'all' ? '全部文獻' : 'Ref-Desk'}</h1>
           {sync.enabled && (
-            <button className="btn-icon h-10 w-10" aria-label="同步" onClick={() => void sync.syncNow()}>
+            <button className="btn-icon h-11 w-11" aria-label="同步" onClick={() => void sync.syncNow()}>
               {sync.status === 'syncing' ? <RefreshCw size={18} className="animate-spin" /> : <Cloud size={18} className={sync.status === 'idle' ? 'text-brand-600' : 'text-amber-600'} />}
             </button>
           )}
-          <button className="btn-icon h-10 w-10" aria-label="設定" onClick={onSettings}>
+          <button className="btn-icon h-11 w-11" aria-label="設定" onClick={onSettings}>
             <Settings size={18} />
           </button>
         </div>
         <div className="flex items-center gap-2 rounded-2xl bg-stone-100 px-4 py-3">
-          <Search size={18} className="shrink-0 text-stone-400" />
+          <Search size={18} className="shrink-0 text-faint" />
           <input
             className="input-bare text-base"
             type="search"
@@ -216,8 +224,8 @@ export function MobileApp({ view, navigate, query, setQuery, onDesktop, onSettin
             onChange={(e) => setQuery(e.target.value)}
           />
           {query && (
-            <button aria-label="清除" onClick={() => setQuery('')}>
-              <X size={18} className="text-stone-400" />
+            <button className="-my-3 -mr-3 flex h-11 w-11 shrink-0 items-center justify-center text-muted" aria-label="清除" onClick={() => setQuery('')}>
+              <X size={18} />
             </button>
           )}
         </div>
@@ -235,7 +243,11 @@ export function MobileApp({ view, navigate, query, setQuery, onDesktop, onSettin
             {sorted.map((r) => (
               <MobileRefRow key={r.id} r={r} terms={search?.terms ?? []} snippet={search?.snippets.get(r.id)} onOpen={() => navigate({ kind: 'ref', id: r.id })} />
             ))}
-            {!sorted.length && <p className="py-12 text-center text-sm text-muted">沒有文獻</p>}
+            {!sorted.length && (
+              <p className="py-12 text-center text-sm leading-6 text-muted">
+                {search ? '沒有符合的文獻。試試換個關鍵字，或用「或」放寬條件。' : '這裡還沒有文獻。在電腦上加入後，同步就會出現在這裡。'}
+              </p>
+            )}
           </div>
         ) : (
           <div className="space-y-3">
@@ -262,7 +274,7 @@ export function MobileApp({ view, navigate, query, setQuery, onDesktop, onSettin
               </button>
             ))}
             {!lib.projects.length && !lib.active.length && (
-              <p className="py-10 text-center text-sm text-muted">
+              <p className="py-10 text-center text-sm leading-6 text-muted">
                 還沒有資料。請在電腦上整理文獻，並在「設定」中登入同一個 Google 帳號同步。
               </p>
             )}
