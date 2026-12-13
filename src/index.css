@@ -448,3 +448,12 @@
 .textLayer.selecting .endOfContent {
   top: 0;
 }
+/* paper-digest 摘要中的頁碼錨點 [p. 3]：點一下跳到原文該頁 */
+.textLayer a.pdf-anchor {
+  color: transparent;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.textLayer a.pdf-anchor:hover {
+  background: rgb(37 99 235 / 0.18);
+}

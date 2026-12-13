@@ -7,7 +7,7 @@ import { deleteAttachmentFile, getValidToken } from '../lib/drive';
 import { autoColor, cleanTag } from '../lib/tags';
 import { settings } from '../lib/settings';
 import { detectLang, normalizeDoi, normalizeTitle, nowIso, uid } from '../lib/util';
-import type { LibraryFile, PdfRecord, Project, RefDraft, Reference, TagColor, TagColorMap, Tombstone } from '../types';
+import type { DigestInfo, DigestRecord, LibraryFile, PdfRecord, Project, RefDraft, Reference, TagColor, TagColorMap, Tombstone } from '../types';
 import { useToast } from './toast';
 
 export interface LibraryApi {
@@ -22,6 +22,12 @@ export interface LibraryApi {
   /** PDF 被替換時遞增，用來觸發閱讀器重新載入 */
   pdfVersions: Record<string, number>;
   pdfTexts: Map<string, string>;
+  /** 本機實際存有摘要 PDF（paper-digest）的文獻 id */
+  digestIds: Set<string>;
+  /** 摘要 PDF 被替換時遞增 */
+  digestVersions: Record<string, number>;
+  /** 摘要全文（供搜尋） */
+  digestTexts: Map<string, string>;
   textsVersion: number;
   ensureTexts: () => void;
 
@@ -49,6 +55,12 @@ export interface LibraryApi {
   attachPdf: (refId: string, blob: Blob, name?: string, text?: string, opts?: { stamp?: string }) => Promise<void>;
   removePdf: (refId: string) => Promise<void>;
   getPdf: (refId: string) => Promise<PdfRecord | undefined>;
+
+  /** 附加（或取代）paper-digest 摘要 PDF；不影響原始 PDF */
+  attachDigest: (refId: string, blob: Blob, opts?: { name?: string; text?: string; doi?: string; stamp?: string }) => Promise<void>;
+  /** 移除摘要（本機與雲端副本都刪除） */
+  removeDigest: (refId: string) => Promise<void>;
+  getDigest: (refId: string) => Promise<DigestRecord | undefined>;
 
   findDuplicate: (draft: RefDraft) => Reference | null;
   exportFile: () => LibraryFile;
@@ -109,6 +121,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [references, setRefsState] = useState<Reference[]>([]);
   const [pdfIds, setPdfIds] = useState<Set<string>>(new Set());
   const [pdfVersions, setPdfVersions] = useState<Record<string, number>>({});
+  const [digestIds, setDigestIdsState] = useState<Set<string>>(new Set());
+  const [digestVersions, setDigestVersions] = useState<Record<string, number>>({});
+  const digestIdsRef = useRef<Set<string>>(new Set());
+  const digestTextsRef = useRef<Map<string, string>>(new Map());
+  const setDigestIds = useCallback((fn: (prev: Set<string>) => Set<string>) => {
+    digestIdsRef.current = fn(digestIdsRef.current);
+    setDigestIdsState(digestIdsRef.current);
+  }, []);
   const [textsVersion, setTextsVersion] = useState(0);
   const [tagColors, setTagColorsState] = useState<TagColorMap>(() => settings.getTagColors());
   const tagColorsRef = useRef(tagColors);
@@ -160,6 +180,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         commitProjects(data.projects, true);
         commitRefs(data.references, true);
         setPdfIds(new Set(data.pdfIds));
+        setDigestIds(() => new Set(data.digestIds));
         setReady(true);
       })
       .catch((err: unknown) => {
@@ -170,15 +191,18 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return () => {
       alive = false;
     };
-  }, [commitProjects, commitRefs, toast]);
+  }, [commitProjects, commitRefs, setDigestIds, toast]);
 
   const ensureTexts = useCallback(() => {
     if (textsLoaded.current !== 'no') return;
     textsLoaded.current = 'loading';
-    db.loadPdfTexts()
-      .then((map) => {
+    Promise.all([db.loadPdfTexts(), db.loadDigestTexts()])
+      .then(([map, digests]) => {
         map.forEach((v, k) => {
           if (!textsRef.current.has(k)) textsRef.current.set(k, v);
+        });
+        digests.forEach((v, k) => {
+          if (!digestTextsRef.current.has(k)) digestTextsRef.current.set(k, v);
         });
         textsLoaded.current = 'yes';
         setTextsVersion((v) => v + 1);
@@ -313,13 +337,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       // 一併刪除 Google Drive 上的附件（已登入時；失敗不影響本機刪除）
       const files = refsRef.current
         .filter((r) => set.has(r.id))
-        .flatMap((r) => [...(r.attachments ?? []).map((a) => a.id), r.cloudPdf?.fileId, r.cloudPdf?.thumbId])
+        .flatMap((r) => [...(r.attachments ?? []).map((a) => a.id), r.cloudPdf?.fileId, r.cloudPdf?.thumbId, r.digest?.cloud?.fileId])
         .filter((x): x is string => Boolean(x));
       if (files.length && getValidToken()) files.forEach((id) => void deleteAttachmentFile(id).catch(() => undefined));
       commitRefs(refsRef.current.filter((r) => !set.has(r.id)));
       setPdfIds((prev) => new Set([...prev].filter((id) => !set.has(id))));
+      setDigestIds((prev) => new Set([...prev].filter((id) => !set.has(id))));
       ids.forEach((id) => {
         textsRef.current.delete(id);
+        digestTextsRef.current.delete(id);
         invalidateThumbnail(id);
       });
       const at = nowIso();
@@ -330,7 +356,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         toast(`永久刪除失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
       }
     },
-    [commitRefs, toast],
+    [commitRefs, setDigestIds, toast],
   );
 
   /* ---------- PDF ---------- */
@@ -382,6 +408,96 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
 
   const getPdf = useCallback((refId: string) => db.getPdf(refId), []);
+
+  /* ---------- paper-digest 摘要 PDF（附屬檔，與原始 PDF 分開存放） ---------- */
+  const attachDigest = useCallback(
+    async (refId: string, blob: Blob, opts?: { name?: string; text?: string; doi?: string; stamp?: string }) => {
+      const cur = refsRef.current.find((r) => r.id === refId);
+      const name = opts?.name ?? cur?.digest?.name ?? `摘要｜${cur?.title ?? refId}.pdf`;
+      const rec: DigestRecord = { id: refId, blob, size: blob.size, name, text: opts?.text, updatedAt: opts?.stamp ?? nowIso() };
+      await db.putDigest(rec);
+      setDigestIds((prev) => new Set(prev).add(refId));
+      setDigestVersions((v) => ({ ...v, [refId]: (v[refId] ?? 0) + 1 }));
+      void updateReferences([refId], (r) => {
+        const info: DigestInfo = {
+          name,
+          size: blob.size,
+          doi: opts?.doi ?? r.digest?.doi,
+          updatedAt: rec.updatedAt,
+          // 保留雲端副本資訊：版本較舊時會由雲端同步覆蓋同一個檔案
+          cloud: r.digest?.cloud,
+        };
+        return { digest: info, digestRemovedAt: undefined };
+      });
+      void navigator.storage?.persist?.();
+      if (opts?.text !== undefined) {
+        digestTextsRef.current.set(refId, opts.text);
+        setTextsVersion((v) => v + 1);
+        return;
+      }
+      try {
+        const ex = await extractPdf(blob);
+        await db.putDigest({ ...rec, text: ex.text });
+        digestTextsRef.current.set(refId, ex.text);
+        setTextsVersion((v) => v + 1);
+      } catch {
+        /* 無法萃取文字：仍可閱讀 */
+      }
+    },
+    [setDigestIds, updateReferences],
+  );
+
+  const removeDigest = useCallback(
+    async (refId: string) => {
+      const cur = refsRef.current.find((r) => r.id === refId);
+      await db.deleteDigest(refId);
+      setDigestIds((prev) => {
+        const n = new Set(prev);
+        n.delete(refId);
+        return n;
+      });
+      digestTextsRef.current.delete(refId);
+      setTextsVersion((v) => v + 1);
+      setDigestVersions((v) => ({ ...v, [refId]: (v[refId] ?? 0) + 1 }));
+      const fileId = cur?.digest?.cloud?.fileId;
+      if (fileId && getValidToken()) void deleteAttachmentFile(fileId).catch(() => undefined);
+      void updateReference(refId, { digest: undefined, digestRemovedAt: nowIso() });
+    },
+    [setDigestIds, updateReference],
+  );
+
+  const getDigest = useCallback((refId: string) => db.getDigest(refId), []);
+
+  /**
+   * 同步／匯入後，書目沒有 digest 欄位但本機有摘要檔時：
+   * - 其他裝置明確移除過（digestRemovedAt 晚於本機版本）→ 刪掉本機摘要檔
+   * - 否則（同步落差或舊備份蓋掉欄位）→ 以本機檔案補回欄位，不讓摘要遺失
+   */
+  const reconcileDigests = useCallback(
+    async (refs: Reference[]) => {
+      for (const r of refs) {
+        if (r.digest || !digestIdsRef.current.has(r.id)) continue;
+        const rec = await db.getDigest(r.id).catch(() => undefined);
+        if (!rec) continue;
+        if (r.digestRemovedAt && r.digestRemovedAt >= rec.updatedAt) {
+          setDigestIds((prev) => {
+            const n = new Set(prev);
+            n.delete(r.id);
+            return n;
+          });
+          digestTextsRef.current.delete(r.id);
+          setDigestVersions((v) => ({ ...v, [r.id]: (v[r.id] ?? 0) + 1 }));
+          await db.deleteDigest(r.id).catch(() => undefined);
+        } else {
+          const name = rec.name ?? `摘要｜${r.title}.pdf`;
+          void updateReferences([r.id], (cur) =>
+            cur.digest ? null : { digest: { name, size: rec.size, updatedAt: rec.updatedAt }, digestRemovedAt: undefined },
+          );
+        }
+      }
+    },
+    [setDigestIds, updateReferences],
+  );
 
   /* ---------- 去重 ---------- */
   const findDuplicate = useCallback((draft: RefDraft): Reference | null => {
@@ -439,11 +555,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       commitRefs(m.references, silent);
       if (delR.length) {
         setPdfIds((prev) => new Set([...prev].filter((id) => newRIds.has(id))));
-        delR.forEach((id) => textsRef.current.delete(id));
+        setDigestIds((prev) => new Set([...prev].filter((id) => newRIds.has(id))));
+        delR.forEach((id) => {
+          textsRef.current.delete(id);
+          digestTextsRef.current.delete(id);
+        });
       }
+      void reconcileDigests(putR);
       await Promise.all([db.putProjects(putP), db.putReferences(putR), db.deleteProjects(delP), db.deleteReferences(delR)]);
     },
-    [commitProjects, commitRefs, commitTagColors],
+    [commitProjects, commitRefs, commitTagColors, reconcileDigests, setDigestIds],
   );
 
   const applyMerged = useCallback((m: MergedLibrary) => applyMergedInternal(m, true), [applyMergedInternal]);
@@ -475,8 +596,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       commitProjects(projectsNext);
       commitRefs(refsNext);
       setPdfIds((prev) => new Set([...prev].filter((id) => keepR.has(id))));
+      setDigestIds((prev) => new Set([...prev].filter((id) => keepR.has(id))));
+      void reconcileDigests(refsNext);
     },
-    [applyMergedInternal, commitProjects, commitRefs, commitTagColors],
+    [applyMergedInternal, commitProjects, commitRefs, commitTagColors, reconcileDigests, setDigestIds],
   );
 
   const subscribe = useCallback((fn: () => void) => {
@@ -502,6 +625,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       pdfIds,
       pdfVersions,
       pdfTexts: textsRef.current,
+      digestIds,
+      digestVersions,
+      digestTexts: digestTextsRef.current,
       textsVersion,
       ensureTexts,
       allTags,
@@ -522,6 +648,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       attachPdf,
       removePdf,
       getPdf,
+      attachDigest,
+      removeDigest,
+      getDigest,
       findDuplicate,
       exportFile,
       importLibrary,
@@ -529,9 +658,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       subscribe,
     }),
     [
-      ready, projects, references, active, pdfIds, pdfVersions, textsVersion, ensureTexts, allTags, tagColorOf, setTagColor, createProject, updateProject,
+      ready, projects, references, active, pdfIds, pdfVersions, digestIds, digestVersions, textsVersion, ensureTexts, allTags, tagColorOf, setTagColor, createProject, updateProject,
       deleteProject, addReference, updateReference, updateReferences, copyToProject, moveToProject, removeFromProject,
-      trash, restore, purge, attachPdf, removePdf, getPdf, findDuplicate, exportFile, importLibrary, applyMerged, subscribe,
+      trash, restore, purge, attachPdf, removePdf, getPdf, attachDigest, removeDigest, getDigest, findDuplicate, exportFile, importLibrary, applyMerged, subscribe,
     ],
   );
 

@@ -34,6 +34,21 @@ export interface CloudPdf {
   updatedAt: string;
 }
 
+/**
+ * paper-digest 產生的中文摘要 PDF（附屬於原文獻，不取代原始 PDF）。
+ * 只同步中繼資料；檔案本身存在本機 IndexedDB 的 digests，並可上傳 Google Drive。
+ */
+export interface DigestInfo {
+  name: string;
+  size: number;
+  /** 摘要 PDF metadata 中記錄的原文 DOI */
+  doi?: string;
+  /** 本機摘要的版本時間（重新匯入時更新） */
+  updatedAt: string;
+  /** Google Drive 上的摘要副本 */
+  cloud?: { fileId: string; size: number; updatedAt: string };
+}
+
 export type TagColor = 'slate' | 'blue' | 'teal' | 'green' | 'amber' | 'orange' | 'red' | 'pink' | 'purple';
 
 /** 標籤顏色表（跨裝置同步；updatedAt 用來決定哪一邊較新） */
@@ -89,6 +104,10 @@ export interface Reference {
   pdfUpdatedAt?: string;
   /** Google Drive 上的 PDF 副本 */
   cloudPdf?: CloudPdf;
+  /** paper-digest 中文摘要 PDF（附屬檔） */
+  digest?: DigestInfo;
+  /** 摘要被移除的時間：讓其他裝置知道要刪掉本機的摘要檔（而不是同步落差造成的欄位遺失） */
+  digestRemovedAt?: string;
   hasPdf: boolean;
   deletedAt: string | null;
   createdAt: string;
@@ -101,6 +120,17 @@ export interface PdfRecord {
   size: number;
   name?: string;
   /** pdf.js 萃取的全文（只存本機，供搜尋使用，不同步） */
+  text?: string;
+  updatedAt: string;
+}
+
+/** 摘要 PDF 本體（只存本機；id = 文獻 id） */
+export interface DigestRecord {
+  id: string;
+  blob: Blob;
+  size: number;
+  name?: string;
+  /** 摘要全文（供搜尋，不同步） */
   text?: string;
   updatedAt: string;
 }

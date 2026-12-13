@@ -9,8 +9,41 @@ interface Props {
   blob: Blob;
   initialScroll?: number;
   jump?: { page: number; nonce: number };
+  /** 跳頁完成後通知（讓上層清掉 jump，避免重新掛載時又跳一次） */
+  onJumped?: () => void;
   onPosition?: (scrollTop: number, page: number) => void;
-  onQuote: (s: SelectionInfo) => void;
+  /** 未提供時不顯示「存為引用句」（例如閱讀中文摘要時） */
+  onQuote?: (s: SelectionInfo) => void;
+  /** 提供時，文字中的頁碼錨點（paper-digest 的 [p. 3]）可點擊，回傳頁碼 */
+  onPageAnchor?: (page: number) => void;
+}
+
+/** paper-digest 的頁碼錨點：[p. 3]、[p. 3–4]、[p. 3, 7] → 取第一個頁碼 */
+const ANCHOR_RE = /\[p\.\s*(\d+)[^\]]*\]/g;
+
+/** 把文字層中的錨點包成 <a class="pdf-anchor">（只有錨點本身可點，不影響整句的選取） */
+function markAnchors(container: HTMLElement) {
+  container.querySelectorAll('span').forEach((span) => {
+    const node = span.firstChild;
+    if (!node || node.nodeType !== Node.TEXT_NODE || span.childNodes.length !== 1) return;
+    const text = node.textContent ?? '';
+    const matches = [...text.matchAll(ANCHOR_RE)];
+    if (!matches.length) return;
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const m of matches) {
+      const at = m.index ?? 0;
+      if (at > last) frag.append(text.slice(last, at));
+      const a = document.createElement('a');
+      a.className = 'pdf-anchor';
+      a.dataset.page = m[1];
+      a.textContent = m[0];
+      frag.append(a);
+      last = at + m[0].length;
+    }
+    if (last < text.length) frag.append(text.slice(last));
+    span.replaceChildren(frag);
+  });
 }
 
 interface PageProps {
@@ -19,10 +52,11 @@ interface PageProps {
   scale: number;
   base: { w: number; h: number };
   root: HTMLElement;
+  anchors?: boolean;
 }
 
 /** 單頁：進入可視範圍附近才渲染，遠離時釋放 canvas 以節省記憶體 */
-function PdfPage({ doc, num, scale, base, root }: PageProps) {
+function PdfPage({ doc, num, scale, base, root, anchors }: PageProps) {
   const holder = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
@@ -79,6 +113,7 @@ function PdfPage({ doc, num, scale, base, root }: PageProps) {
       textLayer = tl;
       try {
         await tl.render();
+        if (anchors && !cancelled) markAnchors(textDiv);
       } catch {
         /* ignore */
       }
@@ -88,7 +123,7 @@ function PdfPage({ doc, num, scale, base, root }: PageProps) {
       task?.cancel();
       textLayer?.cancel();
     };
-  }, [near, doc, num, scale]);
+  }, [near, doc, num, scale, anchors]);
 
   const fresh = size && size.s === scale ? size : null;
   const w = fresh?.w ?? base.w * scale;
@@ -107,7 +142,7 @@ function PdfPage({ doc, num, scale, base, root }: PageProps) {
   );
 }
 
-export default function PdfViewer({ blob, initialScroll = 0, jump, onPosition, onQuote }: Props) {
+export default function PdfViewer({ blob, initialScroll = 0, jump, onJumped, onPosition, onQuote, onPageAnchor }: Props) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -174,12 +209,28 @@ export default function PdfViewer({ blob, initialScroll = 0, jump, onPosition, o
 
   const goTo = useCallback((n: number) => {
     const el = scrollRef.current?.querySelector<HTMLElement>(`[data-page="${n}"]`);
-    if (el && scrollRef.current) scrollRef.current.scrollTop = el.offsetTop - 8;
+    if (!el || !scrollRef.current) return false;
+    scrollRef.current.scrollTop = el.offsetTop - 8;
+    return true;
   }, []);
 
+  // 每個跳頁請求只執行一次；剛掛載（例如從摘要點錨點切回原文）時等頁面排版完成再跳
+  const jumped = useRef<number | null>(null);
+  const settling = useRef<{ page: number; until: number } | null>(null);
   useEffect(() => {
-    if (jump && doc) goTo(jump.page);
-  }, [jump, doc, goTo]);
+    if (!jump || !doc || !base || !width || jumped.current === jump.nonce) return;
+    if (goTo(jump.page)) {
+      jumped.current = jump.nonce;
+      settling.current = { page: jump.page, until: Date.now() + 1000 };
+      onJumped?.();
+    }
+  }, [jump, doc, base, width, goTo, onJumped]);
+
+  // 剛掛載時捲軸出現會讓寬度（縮放）再變一次，頁面位置跟著移動：跳頁後短時間內重新對準
+  useEffect(() => {
+    const s = settling.current;
+    if (s && Date.now() < s.until) goTo(s.page);
+  }, [scale, goTo]);
 
   const rafRef = useRef(0);
   const onScroll = () => {
@@ -237,6 +288,18 @@ export default function PdfViewer({ blob, initialScroll = 0, jump, onPosition, o
         }}
         className="relative min-h-0 flex-1 overflow-auto px-4 py-4"
         onScroll={onScroll}
+        onClick={
+          onPageAnchor
+            ? (e) => {
+                const a = (e.target as HTMLElement).closest<HTMLElement>('a.pdf-anchor');
+                if (!a) return;
+                const ws = window.getSelection();
+                if (ws && !ws.isCollapsed) return;
+                const page = Number(a.dataset.page);
+                if (page > 0) onPageAnchor(page);
+              }
+            : undefined
+        }
       >
         {!doc && !error && (
           <div className="flex h-full items-center justify-center text-muted">
@@ -244,8 +307,8 @@ export default function PdfViewer({ blob, initialScroll = 0, jump, onPosition, o
           </div>
         )}
         {doc && base && root && width > 0 &&
-          Array.from({ length: doc.numPages }, (_, i) => <PdfPage key={i} doc={doc} num={i + 1} scale={scale} base={base} root={root} />)}
-        {sel && (
+          Array.from({ length: doc.numPages }, (_, i) => <PdfPage key={i} doc={doc} num={i + 1} scale={scale} base={base} root={root} anchors={Boolean(onPageAnchor)} />)}
+        {sel && onQuote && (
           <QuoteButton
             sel={sel}
             onSave={(s) => {

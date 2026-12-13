@@ -1,9 +1,19 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Copy, FolderPlus, Link2, Plus } from 'lucide-react';
 import { Modal } from '../components/ui';
+import { askConfirm } from '../components/ConfirmDialog';
 import { clipToDraft } from '../lib/clip';
 import { fetchAbstractByTitle, fetchDoi } from '../lib/crossref';
-import { extractAbstractFromText, extractPdf, guessTitleFromHead, plausibleTitle, type PdfExtraction } from '../lib/pdf';
+import {
+  extractAbstractFromText,
+  extractPdf,
+  guessTitleFromHead,
+  parseDigestMarker,
+  plausibleTitle,
+  readDigestMarker,
+  type DigestMarker,
+  type PdfExtraction,
+} from '../lib/pdf';
 import { authorsLine, detectLang, extractDoi, isUrl, parseAuthorName, uid } from '../lib/util';
 import { fetchWebMeta } from '../lib/webmeta';
 import type { ClipPayload, RefDraft, Reference } from '../types';
@@ -30,6 +40,8 @@ export interface AdderApi {
   submitInput: (input: string, projectId: string | null) => Promise<void>;
   addPdfFiles: (files: File[], projectId: string | null) => Promise<void>;
   addFromClip: (clip: ClipPayload) => Promise<{ ref: Reference; projectId: string | null } | null>;
+  /** 把檔案附加到指定文獻：paper-digest 摘要 → 附加為摘要；其他 PDF → 附加為原始 PDF */
+  attachFileToReference: (refId: string, file: File) => Promise<void>;
 }
 
 const AdderContext = createContext<AdderApi | null>(null);
@@ -170,12 +182,83 @@ export function AdderProvider({ children, onOpen }: { children: ReactNode; onOpe
     [backfillAbstract, created, guard, onOpen, startPending, toast],
   );
 
+  /**
+   * paper-digest 摘要 PDF：附加到原文獻（先比對 Subject 中的 DOI，再比對去掉「摘要｜」的標題），
+   * 不當成新文獻、也不覆蓋原始 PDF。找不到原文獻時詢問是否以 DOI 書目資料建立。
+   */
+  const importDigest = useCallback(
+    async (file: File, text: string | undefined, marker: DigestMarker, projectId: string | null) => {
+      const L = libRef.current;
+      const probe: RefDraft = { doi: marker.doi ?? undefined, title: marker.title || undefined };
+      let target = L.findDuplicate(probe);
+
+      if (!target) {
+        const label = marker.title || file.name;
+        const ok = await askConfirm({
+          title: '找不到這份摘要的原文獻',
+          message: `「${label}」${marker.doi ? `（DOI ${marker.doi}）` : ''}還不在文獻庫中。要${
+            marker.doi ? '以 DOI 查詢書目資料' : '以這個標題'
+          }建立文獻，並把摘要附加上去嗎？之後可再附加原文 PDF。`,
+          confirmLabel: '建立文獻並附加摘要',
+        });
+        if (!ok) {
+          toast(`已略過摘要「${file.name}」`);
+          return;
+        }
+        let draft: RefDraft | null = null;
+        if (marker.doi) {
+          const done = startPending(`查詢 DOI：${marker.doi}`, projectId);
+          try {
+            draft = await fetchDoi(marker.doi);
+          } catch {
+            draft = null;
+          } finally {
+            done();
+          }
+        }
+        if (!draft) {
+          const title = marker.title || file.name.replace(/\.pdf$/i, '');
+          draft = { type: 'journal', title, doi: marker.doi ?? undefined, language: detectLang(title) };
+        }
+        // DOI 查到的正式標題可能對得上庫中既有的文獻
+        target = L.findDuplicate(draft);
+        if (!target) {
+          const ref = L.addReference(draft, projectId);
+          await L.attachDigest(ref.id, file, { name: file.name, text, doi: marker.doi ?? undefined });
+          toast(`已建立文獻並附加摘要：${ref.title}`, { kind: 'success', action: { label: '開啟', run: () => onOpen(ref.id, projectId) } });
+          backfillAbstract(ref);
+          return;
+        }
+      }
+
+      const existing = target;
+      if (existing.digest) {
+        const ok = await askConfirm({
+          title: '這篇文獻已經有摘要',
+          message: `要以「${file.name}」取代「${existing.title}」目前的摘要嗎？（原文 PDF 不受影響）`,
+          confirmLabel: '取代摘要',
+        });
+        if (!ok) return;
+      }
+      if (existing.deletedAt) L.restore([existing.id]);
+      if (projectId) L.copyToProject([existing.id], projectId);
+      await L.attachDigest(existing.id, file, { name: file.name, text, doi: marker.doi ?? undefined });
+      toast(`已將摘要附加到「${existing.title}」`, { kind: 'success', action: { label: '開啟', run: () => onOpen(existing.id, projectId) } });
+    },
+    [backfillAbstract, onOpen, startPending, toast],
+  );
+
   const addPdfFiles = useCallback(
     async (files: File[], projectId: string | null) => {
-      const pdfs = files.filter(isPdfFile);
+      let pdfs = files.filter(isPdfFile);
       if (!pdfs.length) {
         if (files.length) toast('只支援 PDF 檔案', { kind: 'error' });
         return;
+      }
+      // 原文與摘要一起拖入時，先處理原文，摘要才找得到可附加的文獻
+      if (pdfs.length > 1) {
+        const isDigest = await Promise.all(pdfs.map((f) => readDigestMarker(f).then(Boolean)));
+        pdfs = [...pdfs.filter((_, i) => !isDigest[i]), ...pdfs.filter((_, i) => isDigest[i])];
       }
       for (const file of pdfs) {
         const L = libRef.current;
@@ -185,6 +268,12 @@ export function AdderProvider({ children, onOpen }: { children: ReactNode; onOpe
           ex = await extractPdf(file);
         } catch {
           toast(`無法讀取「${file.name}」的文字（可能已加密），仍會保存檔案`, { kind: 'error' });
+        }
+        const marker = ex ? parseDigestMarker(ex) : null;
+        if (marker) {
+          done();
+          await importDigest(file, ex?.text, marker, projectId);
+          continue;
         }
         const doi = ex ? extractDoi(ex.head) : null;
         let draft: RefDraft | null = null;
@@ -231,7 +320,26 @@ export function AdderProvider({ children, onOpen }: { children: ReactNode; onOpe
         backfillAbstract(ref);
       }
     },
-    [backfillAbstract, created, guard, startPending, toast],
+    [backfillAbstract, created, guard, importDigest, startPending, toast],
+  );
+
+  const attachFileToReference = useCallback(
+    async (refId: string, file: File) => {
+      const L = libRef.current;
+      try {
+        const marker = await readDigestMarker(file);
+        if (marker) {
+          await L.attachDigest(refId, file, { name: file.name, doi: marker.doi ?? undefined });
+          toast('這是 paper-digest 摘要，已附加為此文獻的摘要', { kind: 'success' });
+          return;
+        }
+        await L.attachPdf(refId, file, file.name);
+        toast('已附加 PDF', { kind: 'success' });
+      } catch (err) {
+        toast(`附加 PDF 失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
+      }
+    },
+    [toast],
   );
 
   const addFromClip = useCallback(
@@ -274,7 +382,10 @@ export function AdderProvider({ children, onOpen }: { children: ReactNode; onOpe
     [backfillAbstract, startPending, toast],
   );
 
-  const api = useMemo<AdderApi>(() => ({ pending, submitInput, addPdfFiles, addFromClip }), [pending, submitInput, addPdfFiles, addFromClip]);
+  const api = useMemo<AdderApi>(
+    () => ({ pending, submitInput, addPdfFiles, addFromClip, attachFileToReference }),
+    [pending, submitInput, addPdfFiles, addFromClip, attachFileToReference],
+  );
 
   const close = (c: DupChoice) => {
     dup?.resolve(c);

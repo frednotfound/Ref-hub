@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileText,
   FolderOpen,
+  Languages,
   Library,
   Loader2,
   Monitor,
@@ -71,7 +72,13 @@ function MobileDetail({ r, onBack }: { r: Reference; onBack: () => void }) {
   const inCloud = !hasLocal && Boolean(r.cloudPdf);
   const hasDoc = hasLocal || inCloud || Boolean(r.snapshotText);
   const busy = cloud.downloading.has(r.id);
-  const [pane, setPane] = useState<'notes' | 'doc'>('notes');
+  // paper-digest 中文摘要（附屬 PDF）
+  const hasDigest = Boolean(r.digest);
+  const hasLocalDigest = lib.digestIds.has(r.id);
+  const digestVersion = lib.digestVersions[r.id] ?? 0;
+  const digestBusy = cloud.downloading.has(`digest:${r.id}`);
+  const [digestBlob, setDigestBlob] = useState<Blob | null>(null);
+  const [pane, setPane] = useState<'notes' | 'doc' | 'digest'>('notes');
   const [blob, setBlob] = useState<Blob | null>(null);
   const [failed, setFailed] = useState(false);
   const [jump, setJump] = useState<{ page: number; nonce: number }>();
@@ -84,6 +91,18 @@ function MobileDetail({ r, onBack }: { r: Reference; onBack: () => void }) {
       () => setFailed(true),
     );
   }, [pane, hasLocal, blob, failed, lib, r.id]);
+
+  useEffect(() => {
+    if (pane !== 'digest' || !hasLocalDigest) return;
+    let alive = true;
+    lib.getDigest(r.id).then(
+      (x) => alive && setDigestBlob(x?.blob ?? null),
+      () => alive && setDigestBlob(null),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [pane, hasLocalDigest, digestVersion, lib, r.id]);
 
   const copy = async (t: string) => {
     await copyText(t);
@@ -111,18 +130,57 @@ function MobileDetail({ r, onBack }: { r: Reference; onBack: () => void }) {
           <ClipboardCopy size={15} /> 敘述引用
         </button>
       </div>
-      {hasDoc && (
-        <div className="grid grid-cols-2 border-b border-line bg-surface p-1">
+      {(hasDoc || hasDigest) && (
+        <div className={cx('grid border-b border-line bg-surface p-1', hasDoc && hasDigest ? 'grid-cols-3' : 'grid-cols-2')}>
           <button className={cx('btn h-11', pane === 'notes' ? 'bg-brand-50 text-brand-700' : 'text-stone-500')} onClick={() => setPane('notes')}>
             <NotebookPen size={15} /> 筆記
           </button>
-          <button className={cx('btn h-11', pane === 'doc' ? 'bg-brand-50 text-brand-700' : 'text-stone-500')} onClick={() => setPane('doc')}>
-            <FileText size={15} /> {hasLocal || inCloud ? 'PDF' : '快照'}
-          </button>
+          {hasDoc && (
+            <button className={cx('btn h-11', pane === 'doc' ? 'bg-brand-50 text-brand-700' : 'text-stone-500')} onClick={() => setPane('doc')}>
+              <FileText size={15} /> {hasLocal || inCloud ? 'PDF' : '快照'}
+            </button>
+          )}
+          {hasDigest && (
+            <button className={cx('btn h-11', pane === 'digest' ? 'bg-brand-50 text-brand-700' : 'text-stone-500')} onClick={() => setPane('digest')}>
+              <Languages size={15} /> 摘要
+            </button>
+          )}
         </div>
       )}
       <div className="min-h-0 flex-1">
-        {pane === 'notes' || !hasDoc ? (
+        {pane === 'digest' && hasDigest ? (
+          hasLocalDigest ? (
+            digestBlob ? (
+              <Suspense fallback={<MobileLoading />}>
+                <PdfViewer
+                  key={`digest:${digestVersion}`}
+                  blob={digestBlob}
+                  onPageAnchor={
+                    hasLocal || inCloud
+                      ? (page) => {
+                          setJump({ page, nonce: Date.now() });
+                          setPane('doc');
+                        }
+                      : undefined
+                  }
+                />
+              </Suspense>
+            ) : (
+              <MobileLoading />
+            )
+          ) : r.digest?.cloud ? (
+            <div className="flex h-full flex-col items-center justify-center gap-4 bg-stone-50 p-6 text-center">
+              <Languages size={32} className="text-stone-300" />
+              <button className="btn-primary px-5 py-3 text-base" disabled={digestBusy} onClick={() => void cloud.downloadDigest(r)}>
+                {digestBusy ? <Loader2 size={18} className="animate-spin" /> : <CloudDownload size={18} />}
+                {digestBusy ? '下載中…' : `載入摘要（${formatBytes(r.digest.cloud.size)}）`}
+              </button>
+              <p className="text-xs text-muted">下載後會存在這支手機，下次打開不用再下載</p>
+            </div>
+          ) : (
+            <p className="p-8 text-center text-sm text-muted">摘要存放在另一台裝置，尚未上傳雲端</p>
+          )
+        ) : pane === 'notes' || !hasDoc ? (
           <SidePanel
             r={r}
             projectId={null}
@@ -138,6 +196,7 @@ function MobileDetail({ r, onBack }: { r: Reference; onBack: () => void }) {
               <PdfViewer
                 blob={blob}
                 jump={jump}
+                onJumped={() => setJump(undefined)}
                 onQuote={(s) => {
                   lib.updateReferences([r.id], (cur) => ({ quotes: [...cur.quotes, { id: uid(), text: s.text, page: s.page, createdAt: nowIso() }] }));
                   toast('已存為引用句', { kind: 'success' });

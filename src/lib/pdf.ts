@@ -28,7 +28,61 @@ export interface PdfExtraction {
   /** PDF metadata 的標題 */
   title: string;
   author: string;
+  /** PDF metadata 的 Subject／Keywords／Creator（用來辨識 paper-digest 摘要） */
+  subject: string;
+  keywords: string;
+  creator: string;
   numPages: number;
+}
+
+type PdfInfo = Pick<PdfExtraction, 'title' | 'author' | 'subject' | 'keywords' | 'creator'>;
+
+const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+
+function readInfo(info: unknown): PdfInfo {
+  const i = (info ?? {}) as Record<string, unknown>;
+  return { title: str(i.Title), author: str(i.Author), subject: str(i.Subject), keywords: str(i.Keywords), creator: str(i.Creator) };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  paper-digest 摘要 PDF                                                      */
+/*  Subject = "paper-digest; doi:<DOI>"、Keywords／Creator = "paper-digest"、    */
+/*  Title = "摘要｜<原文英文標題>"。前兩頁刻意不放 DOI，避免被當成原文去重。         */
+/* -------------------------------------------------------------------------- */
+
+export const DIGEST_MARK = 'paper-digest';
+
+export interface DigestMarker {
+  /** 原文 DOI（Subject 中沒有時為 null） */
+  doi: string | null;
+  /** 去掉「摘要｜」前綴後的原文標題 */
+  title: string;
+}
+
+const hasMark = (s: string) => s.split(/[;,]/).some((x) => x.trim().toLowerCase() === DIGEST_MARK);
+
+export function parseDigestMarker(info: Pick<PdfInfo, 'title' | 'subject' | 'keywords' | 'creator'>): DigestMarker | null {
+  if (!hasMark(info.subject) && !hasMark(info.keywords) && info.creator.toLowerCase() !== DIGEST_MARK) return null;
+  const m = /(?:^|;)\s*doi:\s*(\S+)/i.exec(info.subject);
+  const doi = m ? m[1].replace(/[.,;]+$/, '') : null;
+  const title = info.title.replace(/^\s*摘要\s*[｜|]\s*/, '').trim();
+  return { doi, title };
+}
+
+/** 只讀 metadata（不萃取全文），快速判斷是不是摘要 PDF */
+export async function readDigestMarker(blob: Blob): Promise<DigestMarker | null> {
+  try {
+    const lib = await loadPdfjs();
+    const task = lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) });
+    try {
+      const doc = await task.promise;
+      return parseDigestMarker(readInfo((await doc.getMetadata()).info));
+    } finally {
+      await task.destroy();
+    }
+  } catch {
+    return null;
+  }
 }
 
 const MAX_TEXT = 1_500_000;
@@ -67,17 +121,13 @@ export async function extractPdf(blob: Blob, onProgress?: (page: number, total: 
       page.cleanup();
       onProgress?.(i, doc.numPages);
     }
-    let title = '';
-    let author = '';
+    let info: PdfInfo = readInfo(null);
     try {
-      const meta = await doc.getMetadata();
-      const info = meta.info as { Title?: unknown; Author?: unknown };
-      title = typeof info.Title === 'string' ? info.Title.trim() : '';
-      author = typeof info.Author === 'string' ? info.Author.trim() : '';
+      info = readInfo((await doc.getMetadata()).info);
     } catch {
       /* metadata 可有可無 */
     }
-    return { text: text.slice(0, MAX_TEXT), head, title, author, numPages: doc.numPages };
+    return { text: text.slice(0, MAX_TEXT), head, ...info, numPages: doc.numPages };
   } finally {
     await task.destroy();
   }

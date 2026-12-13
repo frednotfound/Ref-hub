@@ -1,5 +1,5 @@
 import { memo, type MouseEvent } from 'react';
-import { BookMarked, ExternalLink, FileText, Globe, GraduationCap, Newspaper, Quote, Trash2 } from 'lucide-react';
+import { BookMarked, ExternalLink, FileText, Globe, GraduationCap, Languages, Newspaper, Quote, Trash2 } from 'lucide-react';
 import { citeNarrative, citeParenthetical } from '../lib/apa';
 import { copyText } from '../lib/clipboard';
 import { linkOf } from '../lib/exporters';
@@ -113,6 +113,11 @@ function ReferenceCardBase({ r, terms, snippet, selected, active, hasLocalPdf, p
           {r.hasPdf && (
             <span className={cx('tag', !hasLocalPdf && 'opacity-60')} title={hasLocalPdf ? '本機有 PDF' : r.cloudPdf ? 'PDF 在雲端，開啟時下載' : 'PDF 存在另一台裝置'}>
               <FileText size={11} /> PDF{!hasLocalPdf && (r.cloudPdf ? '（雲端）' : '（其他裝置）')}
+            </span>
+          )}
+          {r.digest && (
+            <span className="tag" title="附有 paper-digest 中文摘要（閱讀器中可切換原文／摘要）">
+              <Languages size={11} /> 摘要
             </span>
           )}
           {r.quotes.length > 0 && (

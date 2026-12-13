@@ -277,12 +277,13 @@ export interface SearchIndex {
   fuse: Fuse<SearchDoc>;
 }
 
-export function buildIndex(refs: Reference[], pdfTexts: Map<string, string>): SearchIndex {
+export function buildIndex(refs: Reference[], pdfTexts: Map<string, string>, digestTexts?: Map<string, string>): SearchIndex {
   const docs: SearchDoc[] = refs.map((r) => {
     const authors = r.authors.map((a) => `${authorFullName(a, r.language)} ${a.family} ${a.given}`).join(' ; ');
     const meta = [r.journal, r.siteName, r.publisher, r.year, r.doi, r.url, r.tags.join(' ')].filter(Boolean).join(' ; ');
     const quotes = r.quotes.map((q) => `${q.text} ${q.note ?? ''}`).join(' ; ');
-    const fullRaw = [r.snapshotText ?? '', pdfTexts.get(r.id) ?? ''].join('\n');
+    // 含 paper-digest 中文摘要全文：中文關鍵字也能找到英文原文
+    const fullRaw = [r.snapshotText ?? '', pdfTexts.get(r.id) ?? '', digestTexts?.get(r.id) ?? ''].join('\n');
     const doc: SearchDoc = {
       id: r.id,
       title: r.title,

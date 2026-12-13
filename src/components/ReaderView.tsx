@@ -1,10 +1,10 @@
-import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { CloudDownload, Download, ExternalLink, FileText, FileUp, Globe, Loader2, NotebookPen, RefreshCw, Scissors, Trash2 } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { CloudDownload, Download, ExternalLink, FileText, FileUp, Globe, Languages, Loader2, NotebookPen, RefreshCw, Scissors, Trash2 } from 'lucide-react';
 import { openInPdfEditor } from '../lib/bridge';
 import { linkOf } from '../lib/exporters';
 import { settings } from '../lib/settings';
 import { clamp, cx, downloadBlob, formatBytes, nowIso, safeFilename, uid } from '../lib/util';
-import { isPdfFile } from '../store/adder';
+import { isPdfFile, useAdder } from '../store/adder';
 import { useLibrary } from '../store/library';
 import { useCloudPdf } from '../store/cloudPdf';
 import { useToast } from '../store/toast';
@@ -97,6 +97,30 @@ function NoDocument({ r, onAttach }: { r: Reference; onAttach: (f: File) => void
   );
 }
 
+/** 摘要不在這台裝置：可從雲端下載，或提示在另一台裝置 */
+function DigestElsewhere({ r }: { r: Reference }) {
+  const cloud = useCloudPdf();
+  const busy = cloud.downloading.has(`digest:${r.id}`);
+  const remote = r.digest?.cloud;
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 bg-stone-100 p-8 text-center">
+      <Languages size={32} className="text-stone-300" />
+      <p className="font-medium">{remote ? '摘要在雲端' : '摘要存放在另一台裝置'}</p>
+      <p className="max-w-sm text-sm text-muted">
+        {remote
+          ? `點一下即可下載到這台裝置（${formatBytes(remote.size)}）。`
+          : '那台裝置還沒把摘要上傳雲端（可在「儲存空間管理」開啟「PDF 上傳雲端」），或在這台裝置重新匯入摘要 PDF。'}
+      </p>
+      {remote && (
+        <button className="btn-primary" disabled={busy} onClick={() => void cloud.downloadDigest(r)}>
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <CloudDownload size={15} />}
+          {busy ? '下載中…' : '從雲端載入摘要'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 interface Props {
   tab: ReaderTab;
   isMobile: boolean;
@@ -112,6 +136,21 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
   const r = lib.references.find((x) => x.id === tab.refId);
   const hasLocal = r ? lib.pdfIds.has(r.id) : false;
   const version = r ? lib.pdfVersions[r.id] ?? 0 : 0;
+  const adder = useAdder();
+
+  // paper-digest 中文摘要（附屬 PDF）：在同一個左欄以「原文／摘要」切換
+  const hasDigest = Boolean(r?.digest);
+  const hasLocalDigest = r ? lib.digestIds.has(r.id) : false;
+  const digestVersion = r ? lib.digestVersions[r.id] ?? 0 : 0;
+  // 只有摘要、沒有原文可讀時，直接開在「摘要」
+  const [docKind, setDocKind] = useState<'pdf' | 'digest'>(() =>
+    r?.digest && !lib.pdfIds.has(r.id) && !r.cloudPdf && !r.snapshotText ? 'digest' : 'pdf',
+  );
+  const showDigest = docKind === 'digest' && hasDigest;
+  const [digestBlob, setDigestBlob] = useState<Blob | null>(null);
+  const [digestStamp, setDigestStamp] = useState<string | null>(null);
+  const [loadingDigest, setLoadingDigest] = useState(false);
+  const digestScroll = useRef(0);
 
   const [blob, setBlob] = useState<Blob | null>(null);
   const [localStamp, setLocalStamp] = useState<string | null>(null);
@@ -119,6 +158,7 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
   const [loadingPdf, setLoadingPdf] = useState(false);
   const [ratio, setRatio] = useState(() => settings.getSplit());
   const [jump, setJump] = useState<{ page: number; nonce: number }>();
+  const clearJump = useCallback(() => setJump(undefined), []);
   const [mobilePane, setMobilePane] = useState<'doc' | 'notes'>('doc');
   const pos = useRef({ scrollTop: tab.scrollTop, page: tab.page });
   const splitRef = useRef<HTMLDivElement>(null);
@@ -151,6 +191,30 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
     };
   }, [r?.id, hasLocal, version]);
 
+  // 摘要只在切到「摘要」時才從 IndexedDB 讀取
+  useEffect(() => {
+    let alive = true;
+    if (!r || !showDigest || !hasLocalDigest) {
+      setDigestBlob(null);
+      return;
+    }
+    setLoadingDigest(true);
+    lib
+      .getDigest(r.id)
+      .then((rec) => {
+        if (!alive) return;
+        setDigestBlob(rec?.blob ?? null);
+        setDigestStamp(rec?.updatedAt ?? null);
+      })
+      .catch(() => alive && setDigestBlob(null))
+      .finally(() => {
+        if (alive) setLoadingDigest(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [r?.id, showDigest, hasLocalDigest, digestVersion]);
+
   if (!r) return <div className="p-8 text-center text-muted">這篇文獻已不存在</div>;
 
   const saveQuote = (s: SelectionInfo) => {
@@ -166,10 +230,14 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
       toast('只支援 PDF 檔案', { kind: 'error' });
       return;
     }
-    void lib.attachPdf(r.id, f, f.name).then(
-      () => toast('已附加 PDF', { kind: 'success' }),
-      (err) => toast(`附加 PDF 失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' }),
-    );
+    // paper-digest 摘要會附加為摘要，不會佔用原文 PDF 的位置
+    void adder.attachFileToReference(r.id, f);
+  };
+
+  /** 摘要中的 [p. N] → 切回原文並跳到該頁 */
+  const jumpToOriginal = (page: number) => {
+    setDocKind('pdf');
+    setJump({ page, nonce: Date.now() });
   };
 
   const startDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -204,10 +272,62 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
 
   const docPane = (
     <div className="flex h-full min-h-0 flex-col">
-      {hasLocal && (
+      {(hasLocal || hasDigest) && (
         <div className="flex items-center gap-1 border-b border-line bg-surface px-2 py-1">
-          <span className="truncate px-1 text-xs text-muted">PDF</span>
+          {hasDigest ? (
+            <div role="tablist" aria-label="切換原文與摘要" className="flex rounded-md bg-stone-100 p-0.5 text-xs">
+              {(['pdf', 'digest'] as const).map((k) => (
+                <button
+                  key={k}
+                  role="tab"
+                  aria-selected={(k === 'digest') === showDigest}
+                  className={cx(
+                    'rounded px-2.5 py-0.5 transition',
+                    (k === 'digest') === showDigest ? 'bg-surface font-medium text-brand-700 shadow-sm' : 'text-stone-500 hover:text-stone-700',
+                  )}
+                  onClick={() => setDocKind(k)}
+                >
+                  {k === 'pdf' ? '原文' : '摘要'}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="truncate px-1 text-xs text-muted">PDF</span>
+          )}
+          {showDigest && hasLocalDigest && (hasLocal || r.cloudPdf) && <span className="hidden truncate px-1 text-xs text-muted sm:inline">點 [p. N] 跳到原文該頁</span>}
           <span className="flex-1" />
+          {showDigest ? (
+            hasLocalDigest && (
+              <>
+                <button
+                  className="btn-icon h-7 w-7"
+                  title="下載摘要 PDF"
+                  disabled={!digestBlob}
+                  onClick={() => digestBlob && downloadBlob(digestBlob, r.digest?.name ?? `摘要｜${safeFilename(r.title)}.pdf`)}
+                >
+                  <Download size={14} />
+                </button>
+                <button
+                  className="btn-icon h-7 w-7 hover:text-red-600"
+                  title="移除摘要"
+                  onClick={async () => {
+                    const ok = await askConfirm({
+                      title: '移除這篇文獻的摘要？',
+                      message: r.digest?.cloud ? '這台裝置與雲端的摘要都會刪除（原文 PDF、引用句與筆記都會保留）。' : '（原文 PDF、引用句與筆記都會保留）',
+                      confirmLabel: '移除摘要',
+                      danger: true,
+                    });
+                    if (!ok) return;
+                    setDocKind('pdf');
+                    void lib.removeDigest(r.id).catch((err) => toast(`移除摘要失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' }));
+                  }}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </>
+            )
+          ) : hasLocal && (
+            <>
           <button
             className="btn-ghost px-2 py-1 text-xs"
             title="在 PDF-editor 中裁切、壓縮或編輯；存檔後會自動回傳更新"
@@ -233,9 +353,20 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
           >
             <Trash2 size={14} />
           </button>
+            </>
+          )}
         </div>
       )}
-      {hasLocal && r.cloudPdf && localStamp && r.cloudPdf.updatedAt > localStamp && (
+      {showDigest && hasLocalDigest && r.digest?.cloud && digestStamp && r.digest.cloud.updatedAt > digestStamp && (
+        <div className="flex items-center gap-2 border-b border-brand-200 bg-brand-50 px-3 py-1.5 text-xs text-brand-700">
+          <RefreshCw size={13} />
+          <span className="flex-1">雲端有較新版本的摘要（可能在其他裝置重新匯入過）</span>
+          <button className="font-medium underline" disabled={cloud.downloading.has(`digest:${r.id}`)} onClick={() => void cloud.downloadDigest(r)}>
+            {cloud.downloading.has(`digest:${r.id}`) ? '更新中…' : '更新'}
+          </button>
+        </div>
+      )}
+      {!showDigest && hasLocal && r.cloudPdf && localStamp && r.cloudPdf.updatedAt > localStamp && (
         <div className="flex items-center gap-2 border-b border-brand-200 bg-brand-50 px-3 py-1.5 text-xs text-brand-700">
           <RefreshCw size={13} />
           <span className="flex-1">雲端有較新版本的 PDF（可能在其他裝置編輯過）</span>
@@ -245,7 +376,35 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
         </div>
       )}
       <div className="min-h-0 flex-1">
-        {hasLocal ? (
+        {showDigest ? (
+          hasLocalDigest ? (
+            digestBlob ? (
+              <Suspense
+                fallback={
+                  <div className="flex h-full items-center justify-center text-muted">
+                    <Loader2 size={22} className="animate-spin" />
+                  </div>
+                }
+              >
+                <PdfViewer
+                  key={`${r.id}:digest:${digestVersion}`}
+                  blob={digestBlob}
+                  initialScroll={digestScroll.current}
+                  onPosition={(scrollTop) => {
+                    digestScroll.current = scrollTop;
+                  }}
+                  onPageAnchor={hasLocal || r.cloudPdf ? jumpToOriginal : undefined}
+                />
+              </Suspense>
+            ) : (
+              <div className="flex h-full items-center justify-center text-muted">
+                {loadingDigest ? <Loader2 size={22} className="animate-spin" /> : '無法讀取摘要'}
+              </div>
+            )
+          ) : (
+            <DigestElsewhere r={r} />
+          )
+        ) : hasLocal ? (
           blob ? (
             <Suspense
               fallback={
@@ -257,8 +416,9 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
               <PdfViewer
                 key={`${r.id}:${version}`}
                 blob={blob}
-                initialScroll={tab.scrollTop}
+                initialScroll={pos.current.scrollTop}
                 jump={jump}
+                onJumped={clearJump}
                 onPosition={(scrollTop, page) => {
                   pos.current = { scrollTop, page };
                 }}
@@ -285,6 +445,7 @@ export default function ReaderView({ tab, isMobile, onTabState, onSearch }: Prop
       projectId={tab.projectId}
       onTagClick={onSearch ? (t) => onSearch(`#${t}`) : undefined}
       onJump={(page) => {
+        setDocKind('pdf');
         setJump({ page, nonce: Date.now() });
         if (isMobile) setMobilePane('doc');
       }}

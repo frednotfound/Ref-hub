@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { getPdf, getThumb } from '../lib/db';
+import { getDigest, getPdf, getThumb } from '../lib/db';
 import { AuthError, downloadAttachment, getValidToken, putAppFile } from '../lib/drive';
 import { settings } from '../lib/settings';
 import { getThumbnailUrl } from '../lib/thumbnail';
@@ -34,6 +34,8 @@ export interface CloudPdfApi {
   downloading: Set<string>;
   /** 從雲端下載 PDF 到這台裝置；成功回傳 true */
   downloadPdf: (r: Reference) => Promise<boolean>;
+  /** 從雲端下載 paper-digest 摘要 PDF；下載中的 key 為 `digest:<refId>` */
+  downloadDigest: (r: Reference) => Promise<boolean>;
   /** 縮圖：本機有就用本機，否則從雲端下載縮圖 */
   thumbnailUrl: (r: Reference) => Promise<string | null>;
 }
@@ -45,6 +47,15 @@ export function useCloudPdf(): CloudPdfApi {
   if (!ctx) throw new Error('useCloudPdf 必須在 CloudPdfProvider 內使用');
   return ctx;
 }
+
+/** 本機有摘要 PDF，且雲端沒有副本或副本較舊 */
+function needsDigestUpload(r: Reference, hasLocal: boolean): boolean {
+  if (!hasLocal || r.deletedAt || !r.digest) return false;
+  return !r.digest.cloud || r.digest.cloud.updatedAt < r.digest.updatedAt;
+}
+
+type Job = { kind: 'pdf' | 'digest'; ref: Reference };
+const jobKey = (j: Job) => `${j.kind}:${j.ref.id}`;
 
 /** 本機有 PDF，且雲端沒有副本或副本較舊 */
 function needsUpload(r: Reference, hasLocal: boolean): boolean {
@@ -70,8 +81,10 @@ export function CloudPdfProvider({ children }: { children: ReactNode }) {
   const signedIn = sync.enabled && sync.status !== 'needs-auth' && Boolean(getValidToken());
 
   const pendingCount = useMemo(
-    () => lib.active.filter((r) => needsUpload(r, lib.pdfIds.has(r.id))).length,
-    [lib.active, lib.pdfIds],
+    () =>
+      lib.active.filter((r) => needsUpload(r, lib.pdfIds.has(r.id))).length +
+      lib.active.filter((r) => needsDigestUpload(r, lib.digestIds.has(r.id))).length,
+    [lib.active, lib.pdfIds, lib.digestIds],
   );
 
   const setEnabled = useCallback((v: boolean) => {
@@ -89,17 +102,42 @@ export function CloudPdfProvider({ children }: { children: ReactNode }) {
       for (;;) {
         const L = libRef.current;
         if (!settings.getPdfCloud() || !getValidToken()) break;
-        const queue = L.active.filter((r) => needsUpload(r, L.pdfIds.has(r.id)) && !failed.current.has(r.id));
-        const next = queue[0];
-        if (!next) break;
-        setProgress({ total: done + queue.length, done, current: next.title });
+        const queue: Job[] = [
+          ...L.active.filter((r) => needsUpload(r, L.pdfIds.has(r.id))).map((ref): Job => ({ kind: 'pdf', ref })),
+          ...L.active.filter((r) => needsDigestUpload(r, L.digestIds.has(r.id))).map((ref): Job => ({ kind: 'digest', ref })),
+        ].filter((j) => !failed.current.has(jobKey(j)));
+        const job = queue[0];
+        if (!job) break;
+        const next = job.ref;
+        setProgress({ total: done + queue.length, done, current: job.kind === 'digest' ? `（摘要）${next.title}` : next.title });
         try {
+          if (job.kind === 'digest') {
+            const rec = await getDigest(next.id);
+            const info = next.digest;
+            // 本機摘要比書目記錄的版本舊（別台裝置換過新的摘要）時不覆蓋雲端
+            if (!rec || !info || rec.updatedAt < info.updatedAt) {
+              failed.current.add(jobKey(job));
+              continue;
+            }
+            const fileId = await putAppFile(
+              rec.blob,
+              `digest-${next.id}.pdf`,
+              'application/pdf',
+              { refdeskRef: next.id, kind: 'digest' },
+              info.cloud?.fileId,
+            );
+            await L.updateReferences([next.id], (cur) =>
+              cur.digest ? { digest: { ...cur.digest, cloud: { fileId, size: rec.blob.size, updatedAt: rec.updatedAt } } } : null,
+            );
+            done++;
+            continue;
+          }
           const rec = await getPdf(next.id);
           // 只上傳「本機就是最新版本」的 PDF：本機版本比雲端舊（例如在別台裝置改過）時不覆蓋
           const outdated =
             (next.cloudPdf && rec && rec.updatedAt <= next.cloudPdf.updatedAt) || (rec && next.pdfUpdatedAt && rec.updatedAt < next.pdfUpdatedAt);
           if (!rec || outdated) {
-            failed.current.add(next.id);
+            failed.current.add(jobKey(job));
             continue;
           }
           const props = { refdeskRef: next.id };
@@ -124,8 +162,8 @@ export function CloudPdfProvider({ children }: { children: ReactNode }) {
             setProgress((p) => (p ? { ...p, error: 'Google 授權已過期，請重新登入後繼續上傳' } : p));
             return;
           }
-          failed.current.add(next.id);
-          setProgress((p) => (p ? { ...p, error: `「${next.title}」上傳失敗：${err instanceof Error ? err.message : String(err)}` } : p));
+          failed.current.add(jobKey(job));
+          setProgress((p) => (p ? { ...p, error: `「${next.title}」${job.kind === 'digest' ? '的摘要' : ''}上傳失敗：${err instanceof Error ? err.message : String(err)}` } : p));
         }
       }
       setProgress((p) => (p?.error ? { ...p, current: undefined } : null));
@@ -137,7 +175,7 @@ export function CloudPdfProvider({ children }: { children: ReactNode }) {
   // 開關打開、登入、有新 PDF 或 PDF 被修改時，自動在背景上傳
   useEffect(() => {
     if (enabled && signedIn && lib.ready && pendingCount > 0) void pump();
-  }, [enabled, signedIn, lib.ready, pendingCount, lib.pdfVersions, pump]);
+  }, [enabled, signedIn, lib.ready, pendingCount, lib.pdfVersions, lib.digestVersions, pump]);
 
   const downloadPdf = useCallback(
     async (r: Reference) => {
@@ -168,6 +206,35 @@ export function CloudPdfProvider({ children }: { children: ReactNode }) {
     [sync, toast],
   );
 
+  const downloadDigest = useCallback(
+    async (r: Reference) => {
+      const cloud = r.digest?.cloud;
+      if (!cloud) return false;
+      if (!getValidToken()) {
+        toast('請先登入 Google 帳號才能從雲端載入摘要', { kind: 'error', action: { label: '登入', run: () => void sync.signIn() } });
+        return false;
+      }
+      const key = `digest:${r.id}`;
+      setDownloading((s) => new Set(s).add(key));
+      try {
+        const blob = await downloadAttachment(cloud.fileId);
+        await libRef.current.attachDigest(r.id, new Blob([blob], { type: 'application/pdf' }), { name: r.digest?.name, stamp: cloud.updatedAt });
+        return true;
+      } catch (err) {
+        if (err instanceof AuthError) toast('Google 授權已過期，請重新登入', { kind: 'error', action: { label: '登入', run: () => void sync.signIn() } });
+        else toast(`雲端摘要下載失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
+        return false;
+      } finally {
+        setDownloading((s) => {
+          const n = new Set(s);
+          n.delete(key);
+          return n;
+        });
+      }
+    },
+    [sync, toast],
+  );
+
   const thumbnailUrl = useCallback(
     (r: Reference) =>
       getThumbnailUrl(
@@ -187,8 +254,8 @@ export function CloudPdfProvider({ children }: { children: ReactNode }) {
   );
 
   const api = useMemo<CloudPdfApi>(
-    () => ({ enabled, setEnabled, signedIn, pendingCount, progress, downloading, downloadPdf, thumbnailUrl }),
-    [enabled, setEnabled, signedIn, pendingCount, progress, downloading, downloadPdf, thumbnailUrl],
+    () => ({ enabled, setEnabled, signedIn, pendingCount, progress, downloading, downloadPdf, downloadDigest, thumbnailUrl }),
+    [enabled, setEnabled, signedIn, pendingCount, progress, downloading, downloadPdf, downloadDigest, thumbnailUrl],
   );
 
   return <CloudPdfContext.Provider value={api}>{children}</CloudPdfContext.Provider>;

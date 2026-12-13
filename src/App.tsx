@@ -480,10 +480,8 @@ function ClipAndDrop({
       }
       // 閱讀器中且該文獻尚無 PDF → 直接附加
       if (activeRefId && !lib.pdfIds.has(activeRefId) && files.length === 1) {
-        void lib.attachPdf(activeRefId, files[0], files[0].name).then(
-          () => toast('已附加 PDF', { kind: 'success' }),
-          (err) => toast(`附加 PDF 失敗：${err instanceof Error ? err.message : String(err)}`, { kind: 'error' }),
-        );
+        // paper-digest 摘要會附加為摘要，不會佔用原文 PDF 的位置
+        void adder.attachFileToReference(activeRefId, files[0]);
         return;
       }
       if (view.kind === 'lobby' || view.kind === 'trash') navigate({ kind: 'all' });
